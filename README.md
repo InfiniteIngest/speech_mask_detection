@@ -1,13 +1,5 @@
 # SPEECH MASK DETECTION — COMPETITION GAMEPLAN
 
-UniBuc FMI · Practical Machine Learning · 23 Nov–21 Dec 2026
-
-**Working principle:** fewer experiments, stronger hypotheses, reproducible evidence.  
-**Display rule:** plain Markdown only; no colors, charts-as-decoration, or unnecessary tooling.  
-**Status:** pre-data plan. No model has been trained; all architecture choices are hypotheses to test.
-
----
-
 ## 0. Non-negotiable facts and deadlines
 
 | Item | Verified from project files |
