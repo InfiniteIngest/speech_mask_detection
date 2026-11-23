@@ -217,19 +217,8 @@ This is a **ceiling**, not a to-do quota. Stop weak lines early and reuse cached
 - [ ] ZIP that folder; inspect ZIP contents programmatically. Smoke-test on a clean environment where possible.
 - [ ] Send final ZIP/report to `practical.ml.fmi@gmail.com` by 23 Dec 23:59 EET according to instructor instructions, and prepare a short oral defense.
 
-## 5. If the WAVs arrive late: release-relative fallback
 
-| Time from complete dataset release | Mandatory output |
-|---|---|
-| T+0 to T+48h | Audit + clean data loader + validation-majority baseline + simple MFCC features |
-| T+2 to T+4 days | RBF SVM + k-NN control + CatBoost challenger; 3-fold CV and results table |
-| T+4 to T+7 days | One CNN architecture, train-only early stopping, official validation evaluation |
-| T+7 to T+9 days | GMM only if time remains; limited blend + final submission |
-| Final 48h before 21 Dec | Freeze; no novel approaches |
-
-If data arrive fewer than ~6 days before deadline, prioritize **SVM + CatBoost** (two distinct models satisfy the formal requirement); train the CNN only if enough time remains for trustworthy assessment. The scientific write-up and correct packaging are essential for the grade, not optional polish.
-
-## 6. Experiment registry — append exactly one row per run
+## 5. Experiment registry — append exactly one row per run
 
 Suggested CSV header (plain text; keep registry outside submission ZIP):
 
@@ -248,75 +237,3 @@ Minimum example report table, fill with actual values later:
 | CNN | log-Mel | TBD | TBD | TBD | TBD | TBD | TBD |
 | 2-GMM | frame MFCC | TBD | TBD | TBD | TBD | TBD | TBD |
 | Optional ensemble | calibrated outputs | TBD | TBD | TBD | TBD | TBD | TBD |
-
-Keep the official validation result `TBD` until you actually run that model on the supplied validation labels. Never invent or backfill an unrun configuration.
-
-## 7. Repository organization (developer-first; competition-compliant output)
-
-Development environment (outside the final deliverable):
-
-```text
-speech-mask-project/
-  project_details.txt
-  sample_submission.txt
-  data/                        # train/validation/test WAVs; PRIVATE, never ZIP
-  artifacts/                   # predictions, logs, cached features; never ZIP
-  experiments.csv
-  GAMEPLAN.md
-  working_src/                 # local implementation; final ZIP will be flat
-    audio_io.py
-    features.py
-    split_eval.py
-    train_classical.py
-    train_cnn.py
-    train_gmm.py
-    predict.py
-    validate_submission.py
-  deliverable/
-    P1_FAMILY_FIRST_GROUP/
-      audio_io.py
-      features.py
-      split_eval.py
-      train_classical.py
-      train_cnn.py
-      train_gmm.py
-      predict.py
-      validate_submission.py
-      P1_FAMILY_FIRST_GROUP.pdf
-```
-
-Final ZIP should contain only the compliant `P1_FAMILY_FIRST_GROUP/` folder; all Python files at that one level. If imports depend on data paths, read them from parameters or relative paths; do not assume the professor has your directory structure. Pin dependency versions in the report or a permitted accompanying file only if the instructor allows it.
-
-### The function interfaces worth designing now
-
-```text
-read_metadata(path, labeled: bool) -> list[Example]
-load_wav(path) -> (waveform, sample_rate)
-extract_clip_features(waveform, sr, config) -> 1D vector
-extract_logmel(waveform, sr, config) -> 2D time-frequency tensor
-make_cv_splits(y, groups=None, seed=42) -> split indices
-fit_evaluate(model_spec, features, labels, split) -> metrics + predictions
-evaluate_binary(y_true, y_pred) -> accuracy/precision/recall/F1/confusion
-predict_utterance(model, wav_path) -> class-1 score
-export_submission(template, predictions, output_csv) -> checked CSV
-```
-
-These are interface *specifications*, not copied web source code. Your implementation must be original and properly documented.
-
-## 8. Final selection: accuracy, stability, complementarity
-
-Keep **one strong standalone model** as a safety candidate, and a **second independently justified candidate** (e.g., CNN or calibrated SVM+CNN blend). Don't pick them merely by their top public scores: ~900 examples may be too noisy for close comparisons. Use the 1,000-label supplied validation set and train-only cross-validation to choose reliably.
-
-**Win condition:** finish with a strong private-set strategy, clean experiments that support each choice, and a grade-compliant, reproducible ZIP. High leaderboard placement is not guaranteed by any pre-data plan; the difference will come from careful measurements once WAVs are released.
-
----
-
-**Free YouTube learning references verified November 2026:**
-
-1. KNN: https://www.youtube.com/watch?v=Nz73vXn5afE
-2. SVM: https://www.youtube.com/watch?v=FB5EdxAGxQg
-3. CatBoost: https://www.youtube.com/watch?v=IPu9AAFys54
-4. PyTorch audio CNN: https://www.youtube.com/watch?v=SQ1iIKs190Q
-5. GMM: https://www.youtube.com/watch?v=oHYhMG0wZOw
-6. Mel spectrograms: https://www.youtube.com/watch?v=lhF_RVa7DLE
-7. MFCCs with librosa: https://www.youtube.com/watch?v=U5xC__HZxM8
