@@ -17,12 +17,12 @@ def frequency_plot(data_dir):
     for row in rows:
         y, sr = librosa.load(row.path, sr=None, mono=True) # mono=True => audio channels will be averaged into one.
 
-        power_spectogram, rms, fft_frequencies = frequency_analysis(y, sr)
+        n_fft, magnitude_spectogram, power_spectogram, rms, fft_frequencies = frequency_analysis(y, sr)
 
         # Mean power spectogram across all time frames for each freq:
         mean_power_spectogram = power_spectogram.mean(axis=1)
 
-        # Normalize the spectrum (I don't want the volume of each WAV to influence the outcome):
+        # Normalized spectrum (I don't want the volume of each WAV to influence the outcome):
         spectrum = mean_power_spectogram / mean_power_spectogram.sum()
 
         spectra[int(row.label)].append(spectrum)

@@ -23,7 +23,7 @@ def audio_audit(data_dir):
         # FFT with input length == a power of 2 bc the big computation will be divided into smaller ones.
 
         # Fast Fourier Transform => Number of samples used as input for each FFT:
-        n_ftt = int(2 ** np.ceil(np.log2(window))) # Smallest power of 2 greater than or equal to the window length.
+        n_fft = int(2 ** np.ceil(np.log2(window))) # Smallest power of 2 greater than or equal to the window length.
 
         records.append({
             "sample_rate": sr,
@@ -32,9 +32,9 @@ def audio_audit(data_dir):
             "duration": n_samples / sr,
             "window_length": window,
             "hop_length": window_hop,
-            "fft_size": n_ftt,
-            "frequency_slots": n_ftt // 2 + 1,
-            "frames": 1 + (n_samples - n_ftt) // window_hop
+            "fft_size": n_fft,
+            "frequency_slots": n_fft // 2 + 1,
+            "frames": 1 + (n_samples - n_fft) // window_hop
         })
 
     df = pd.DataFrame(records, index=paths)
