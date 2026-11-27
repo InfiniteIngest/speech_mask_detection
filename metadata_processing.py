@@ -12,7 +12,7 @@ def load_metadata(root, split):
     root = Path(root)
     columns = ["name"] if split == "test" else ["name", "label"]
     # Read metadata.
-    frame = pd.read_csv(root / f"{split}.csv", header=None, dtype={0:str}, names=columns)
+    frame = pd.read_csv(root / f"{split}.txt", header=None, dtype={0:str}, names=columns)
     folder = root / split / split
     # Check correspondence with WAV files.
     frame["path"] = frame.name.map(lambda name: folder / name)
