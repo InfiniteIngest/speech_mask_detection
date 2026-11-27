@@ -20,7 +20,7 @@ def mono_and_resample_audio(y, sr, target_sr=None):
     return y, sr
 
 
-# Audio audit (run data_audit.py to see results for yourself):
+# Audio audit (run audio_audit.py to see results for yourself):
 # Nr. of WAV files: 12000
 # sample_rate
 # 16000    12000
@@ -44,7 +44,7 @@ def mono_and_resample_audio(y, sr, target_sr=None):
 
 def frequency_analysis(y, sr):
     # 25ms window; 10ms hop window; smallest power of 2 greater than or equal to the window length FFT
-    # (check data_audit.py for more details)
+    # (check audio_audit.py for more details)
     window = round(sr * 0.025)
     window_hop = round(sr * 0.01)
     n_ftt = int(2 ** np.ceil(np.log2(window)))
