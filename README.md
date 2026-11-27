@@ -27,6 +27,32 @@
 - The rules say to choose **two** private-final submissions in the evaluation section but allow **up to three** in the competition-rules section. Ask the professor/Kaggle competition UI which governs; plan two finalists so you are safe under the stricter instruction.
 - Make deadline buffers: aim for final competition submission by 20 Dec, and complete the ZIP on 22 Dec.
 
+## 0.1 Real dataset — verified on 27 Nov 2026
+
+Extract `unibuc-speech-mask.zip` into a directory named `data/` (or pass the actual directory to the scripts). Its layout is:
+
+```text
+data/
+    train.txt                  # headerless: name,label
+    validation.txt             # headerless: name,label
+    test.txt                   # headerless: name
+    sample_submission.txt      # header: name,label
+    train/train/*.wav
+    validation/validation/*.wav
+    test/test/*.wav
+    archive/sample_submission.txt  # identical copy; not used
+```
+
+The full native-rate audit decoded all 12,000 WAVs successfully using librosa. No missing/extra WAV names, exact decoded PCM duplicates, fully silent clips or samples at the full-scale clipping threshold were found. Test metadata and submission template have identical order. No speaker/session metadata was supplied. Near-duplicate or speaker overlap has not been ruled out.
+
+| Split | Files | Label 0 | Label 1 | Mean RMS | Mean low-energy frame fraction |
+|---|---:|---:|---:|---:|---:|
+| Train | 8,000 | 3,924 | 4,076 | 0.1434 | 6.36% |
+| Validation | 1,000 | 472 | 528 | 0.1416 | 6.33% |
+| Test | 3,000 | Unknown | Unknown | 0.1380 | 6.89% |
+
+Every file is mono, 16,000 Hz and 16,000 samples (1 second). Native Nyquist is 8 kHz. The observed training majority class is label 1 (50.95% of training labels); this is not a test accuracy. The audit's training-only class-averaged normalized spectra show lower relative power for mask speech particularly around 4–6 kHz, consistent with the physical hypothesis, not proof of predictive ability. Do not select features based on official validation/test outcomes.
+
 ## 1. Physical hypothesis: what actually reveals a mask?
 
 A surgical mask can attenuate higher-frequency speech energy and change the spectral envelope, but the impact depends on mask, speaker, phoneme, microphone, and room. This is *not* speech-to-text and should not be treated like it. We want acoustic evidence of altered transmission, not semantic content.
@@ -47,14 +73,14 @@ Research grounding (for theory, NOT external training data):
 
 **First ablations:** MFCC summary only vs MFCC + high/low spectral ratios; generic feature scaling vs no scaling; speech-only vs entire recording; original-amplitude vs per-clip RMS normalization. Avoid removing exactly the high-frequency information we care about.
 
-### Proposed preprocessing (conditional on the raw WAV audit)
+### Preprocessing (initial recipe now informed by the raw WAV audit)
 
-- Inspect sample rate, channels, clip durations, RMS, silence fraction, clipping, files that fail to decode, exact duplicates, and class balance.
-- If all data are at a consistent rate, keep it. If not, resample to one chosen rate. Target `16 kHz` **only if** it preserves enough useful bandwidth; a higher native rate may be justified for >8 kHz studies. Upsampling cannot restore missing information.
-- Convert stereo consistently (e.g., mono mix) only after examining channel asymmetry.
-- STFT: start with ~25 ms windows and ~10 ms hop; implement with dimensions derived from sample rate.
-- Guard against silence using a conservative, deterministic energy-based mask. Retain a full-clip comparison: unvoiced consonants/fricatives carry high-frequency cues and an aggressive VAD can delete them.
-- For CNN patches, choose crop length based on the observed duration distribution; do not truncate every example blindly to a hard-coded number of seconds.
+- Full audit completed; rerun `audit.py` after extracting the archive. Keep the official split and all examples.
+- Keep the verified native 16 kHz rate; no resampling, since all files already share that rate. Upsampling cannot restore frequencies above 8 kHz.
+- All WAVs are mono; no stereo conversion is necessary.
+- STFT: 400-sample Hann window (25 ms), 160-sample hop (10 ms), 512-point FFT, no centered edge padding; 97 frames per one-second clip.
+- Use a conservative relative frame-RMS threshold of -40 dB from the clip peak frame RMS, with an absolute floor of 1e-8. Retain a full-clip comparison (`speech_only=False`); this is not a voiced-speech detector. Never discard a whole clip just because the gate is empty.
+- CNN: start with complete one-second log-Mel representations (64 x 97); defer patch decisions to Week 3.
 - For tabular models, fit feature scaling **inside each train fold**. CNN normalization statistics are computed from training data only. Compare global spectral normalization with per-utterance normalization; the latter may erase the desired acoustic contrast.
 - First train on real provided data only. If and only if CNN overfits, try mild training-only time shifts, gain changes, and modest crop variation. Avoid aggressive high-frequency masking, low-pass filters, and synthetic masked signals without clear evidence: they can erase or fake the discriminative cue.
 
@@ -125,27 +151,43 @@ This is a **ceiling**, not a to-do quota. Stop weak lines early and reuse cached
 
 ### WEEK 1 — 23–29 Nov · Infrastructure before model search
 
-**Goal:** release-ready, reproducible audio/ML pipeline even if WAVs are still unavailable.
+**Goal:** reproducible infrastructure and full audit of the released real WAVs before any model search.
 
 - [ ] Read all rules; clarify the conflicting 'two vs three final submissions' wording and whether third-party data/AI uploads are permitted.
 - [ ] Confirm Kaggle account displays full legal name; calendar the end and report deadline.
-- [ ] Create a clean Python environment and pin dependencies (`numpy`, `scipy`, `soundfile`, `librosa` or `torchaudio`, `scikit-learn`, `catboost`, `torch`, `pandas`).
-- [ ] Build original `.py` modules for metadata parsing, audio reading, feature extraction, metrics, reproducible splits, training, inference, and CSV export.
-- [ ] Make a strict `validate_submission()` function: columns exactly `name,label`; 3,000 rows; same unique names as template; labels in `{0,1}`; no missing values; preserve template order.
-- [ ] Build unit tests with tiny synthetic arrays **for software correctness only**, never as training data; check input dimensions, NaN/inf handling, malformed audio, fixed seeds, and deterministic order.
-- [ ] Store all model runs in an experiment ledger and make every run export a machine-readable confusion matrix, predictions, config, elapsed time, and metrics.
-- [ ] Prepare the report outline and model-experiment table now.
+- [ ] Existing venv and dependencies are installed (user-confirmed); record local versions with `python -m pip freeze` if not already pinned. Week 1 uses NumPy, pandas, librosa, scikit-learn, matplotlib and joblib.
+- [x] Implement and smoke-test `.py` modules for metadata, librosa audio reading, feature extraction, metrics, reproducible splits, generic train-fold fitting, inference and CSV export. No model search or real training yet.
+- [x] Make a strict `validate_submission()` function: columns exactly `name,label`; 3,000 rows; same unique names as template; labels in `{0,1}`; no missing values; preserve template order.
+- [x] Build unit tests with tiny synthetic arrays **for software correctness only**, never as training data; check input dimensions, NaN/inf handling, malformed audio, fixed seeds, and deterministic order.
+- [x] Implement `log_run()` for the experiment ledger, machine-readable confusion matrix, predictions, config, elapsed time and metrics; tested on toy labels only. Call it for each evaluated real run starting in Week 2.
+- [x] Prepare the report outline and model-experiment table (see Section 5).
 - [ ] Review the MFCC and Mel tutorial, and read the linked acoustic papers for feature hypotheses.
 
-**Gate when WAV files arrive:** Within the first 48 hours, compute sample rates, durations, class balance, clipping/silence, frequency plots, and duplicates; then lock the initial feature recipe. Don't begin CNN training before checking whether the audio is consistent.
+**Data gate — completed:** all real WAVs audited. Initial feature recipe `mfcc20-mel64-band-v1`: 64 log-Mel bands, 20 MFCCs; mean/std/10th/90th percentile for each MFCC (80 features), plus the same summaries for four frequency-band power ratios (1–2, 2–4, 4–6, 6–8 kHz relative to 0–1 kHz), centroid, 85% roll-off and flatness (28 additional features, 108 total). Retain unnormalized amplitudes and full log-Mel frames. No learned transforms in feature extraction. Spectral slope is optional and deferred. Train-only fitted scaling belongs inside each fold.
 
-**Definition of done:** Run a fake end-to-end inference pass on array fixtures and export a structurally valid 3,000-row CSV; no predictions presented as meaningful.
+**Run from the flat Python source folder** (replace `data` with the extracted data path if different):
+
+```bash
+python audit.py data
+python test_week1.py data
+```
+
+- `data.py`: metadata, name/label checking, exact template-order submission export.
+- `audio.py`: librosa WAV decoding, optional mono/resampling helper, shared STFT and frame energy gate.
+- `audit.py`: full real-data audit, writes `artifacts/audit/` (per-clip statistics, split summary, decode errors, exact duplicates, training frequency plot).
+- `features.py`: fixed-length acoustic features and frame-level representations; preserves filenames as row indices only. Import in Week 2; cache the selected recipe then.
+- `experiment.py`: stratified/group-aware 3-fold split, clone-and-fit with optional fold-local scaling, prediction, metrics and experiment registry. Pass fixed seeds to stochastic estimators explicitly. Call `log_run()` after an evaluated run; fitting alone does not log metrics.
+- `test_week1.py`: software-only tests, including extraction from 20 real training WAVs, mocked model fitting/inference, deterministic splits, strict submission validation and a separate toy metric/ledger test. Writes `artifacts/smoke/FAKE_DO_NOT_SUBMIT.csv` and a fixture-only registry, never a competition prediction.
+
+All tests passed in the supplied execution environment (librosa 0.11.0); rerun locally before marking your own environment verified. Keep generated artifacts and data out of the final competition ZIP.
+
+**Definition of done — software gate passed:** fake inference produced exactly 3,000 valid binary labels in template order; no meaningful predictions or trained classifier. Real-data audit and initial features verified. Instructor permissions, Kaggle account, dependency pinning and reading tasks remain for the participant.
 
 ### WEEK 2 — 30 Nov–6 Dec · Strong classical baselines
 
 **Goal:** obtain a defensible internal-CV leaderboard with minimal compute.
 
-- [ ] Load train and validation metadata with correct header behavior (train/validation metadata appear to be headerless; check the actual files).
+- [ ] Use the verified metadata loader (train/validation/test files are headerless); keep official validation out of model selection.
 - [ ] Audit group identity if available, file anomalies, target balance and feature distributions.
 - [ ] Implement conservative speech/silence handling and extract MFCC summary + spectral-band ratios; cache feature arrays with hash/version of preprocessing recipe.
 - [ ] Evaluate training-class majority and k-NN (`k=3,7,15`).
@@ -212,11 +254,21 @@ This is a **ceiling**, not a to-do quota. Stop weak lines early and reuse cached
 
 ## 5. Experiment registry — append exactly one row per run
 
-Suggested CSV header (plain text; keep registry outside submission ZIP):
+Implemented CSV header (keep registry outside submission ZIP; separate fixture runs from real runs):
 
 ```text
-run_id,date,split_strategy,feature_version,preprocess_version,model,hyperparams,seed,cv_acc_mean,cv_acc_std,official_val_acc,official_val_precision,official_val_recall,official_val_f1,elapsed_min,artifact_hash,decision,notes
+run_id,date,model,split_strategy,feature_version,preprocess_version,seed,config,elapsed_seconds,accuracy,precision_1,recall_1,f1_1,macro_f1,recall_0,support_0,support_1,artifact_hash,decision,notes
 ```
+
+Each evaluated run has its own directory with `config.json`, `metrics.json`, `predictions.csv`, `confusion_matrix.csv`, and optionally `model.joblib`. For CV, store fold scores and hyperparameters in `config` and use aligned out-of-fold predictions for pooled metrics; compute fold mean/std separately for the report. Record failed trials separately if they produce no predictions.
+
+Report outline (no results invented):
+1. Task, competition constraints and acoustic hypothesis.
+2. Dataset audit, feature recipe and leakage prevention.
+3. Model families, training and hyperparameter search (at least two tested models).
+4. Internal CV and official validation comparisons, precision/recall/F1 and confusion matrices.
+5. Ablations, unsuccessful runs, error analysis, limitations and final approach.
+6. References and reproducibility details.
 
 Minimum example report table, fill with actual values later:
 
