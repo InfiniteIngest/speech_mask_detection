@@ -22,13 +22,6 @@ def save_plot(figure, name, directory):
     figure.savefig(dest, dpi=150)
 
 
-def extract_class(features, columns):
-    # 1 WAV per row:
-    no_mask = features.loc[features.label == 0, columns].to_numpy()
-    mask = features.loc[features.label == 1, columns].to_numpy()
-    return no_mask, mask
-
-
 def color_bands(ax):
     # Give bands different colors:
     colors = plt.get_cmap('tab10').colors
@@ -77,13 +70,13 @@ def frequency_bands_plot(data_dir, name="train_fft_spectrum_5_bands.png"):
 
     for row in rows:
         y, sr = read_audio_mono(row.path)
-        n_fft, magnitude_spectogram, power_spectogram, rms, fft_frequencies = frequency_analysis(y, sr)
+        n_fft, magnitude_spectrogram, power_spectrogram, rms, fft_frequencies = frequency_analysis(y, sr)
 
-        # Mean power spectogram across all time frames for each freq:
-        mean_power_spectogram = power_spectogram.mean(axis=1)
+        # Mean power spectrogram across all time frames for each freq:
+        mean_power_spectrogram = power_spectrogram.mean(axis=1)
 
         # Normalized spectrum (I don't want the volume of each WAV to influence the outcome):
-        spectrum = mean_power_spectogram / mean_power_spectogram.sum()
+        spectrum = mean_power_spectrogram / mean_power_spectrogram.sum()
 
         spectra[int(row.label)].append(spectrum)
 
@@ -124,9 +117,9 @@ def band_energy_plot(data_dir, name="train_band_energy_spectrum.png", apply_rms_
 
     for row in rows:
         y, sr = read_audio_mono(row.path)
-        n_fft, magnitude_spectogram, power_spectogram, rms, fft_frequencies = frequency_analysis(y, sr)
+        n_fft, magnitude_spectrogram, power_spectrogram, rms, fft_frequencies = frequency_analysis(y, sr)
         keep = keep_frames(rms, apply_rms_filter)
-        energy = extract_band_energy(power_spectogram, fft_frequencies)
+        energy = extract_band_energy(power_spectrogram, fft_frequencies)
 
         # Mean energy (=linear band power):
         mean_energy = energy[:,keep].mean(axis=1)
@@ -167,6 +160,49 @@ def extract_training_features(data_dir, ftype="extended_summary", apply_rms_filt
     return features
 
 
+def extract_class(features, columns):
+    # 1 WAV per row:
+    no_mask = features.loc[features.label == 0, columns].to_numpy()
+    mask = features.loc[features.label == 1, columns].to_numpy()
+    return no_mask, mask
+
+
+def mfcc_summary_plot(data_dir, features, name="train_mfcc_summary.png"):
+    # Mean, std dev, 10th & 90th percentiles (4 values for each coef) * 20 coefs = 80.
+    columns = list(range(0,80,4))
+    no_mask, mask = extract_class(features, columns)
+    poss = np.arange(20)
+
+    # coef0 => overall level of log-Mel spectrum
+    # coef1-coef19 => variations in log-Mel shape
+
+    fig = plt.figure(figsize = (15,7))
+
+    # Subplot for coef0:
+    plt.subplot(1,2,1)
+    create_grouped_boxplot(no_mask[:,:1], mask[:,:1], poss[:1])
+    plt.xticks([0], ['coef0'])
+    plt.ylabel('Mean MFCC per WAV')
+    plt.title('0th MFCC by class')
+    plt.grid(axis='y' ,alpha=0.3)
+
+    # Subplot for coef1-coef19:
+    plt.subplot(1,2,2)
+    create_grouped_boxplot(no_mask[:,1:], mask[:,1:], poss[1:])
+    plt.xticks(poss[1:])
+    plt.xlabel('Coefficient index')
+    plt.ylabel('Mean MFCC per WAV')
+    plt.title('MFCC coef1-coef9 by class')
+    plt.grid(axis='y' ,alpha=0.3)
+    plt.tight_layout()
+
+    # Save plot:
+    artifacts_dir = Path(data_dir).parent / "artifacts"
+    save_plot(fig, name, artifacts_dir)
+
+    plt.show()
+
+
 
 if __name__ == "__main__":
     data_dir = Path(__file__).resolve().parent / "data"
@@ -176,3 +212,4 @@ if __name__ == "__main__":
 
     # frequency_bands_plot(data_dir=data_dir)
     # band_energy_plot(data_dir=data_dir, apply_rms_filter=apply_rms_filter)
+    # mfcc_summary_plot(data_dir=data_dir, features=training_features)
