@@ -22,15 +22,6 @@ def save_plot(figure, name, directory):
     figure.savefig(dest, dpi=150)
 
 
-def extract_training_features(data_dir, apply_rms_filter=True):
-    train = load_metadata(data_dir, 'train')
-    features = create_feature_matrix(train, ftype='extended_summary', apply_rms_filter=apply_rms_filter)
-
-    # Align labels with the feature matrix by WAV file name.
-    features['label'] = train.set_index('name')['label'].reindex(features.index)
-    return features
-
-
 def extract_class(features, columns):
     # 1 WAV per row:
     no_mask = features.loc[features.label == 0, columns].to_numpy()
@@ -39,11 +30,11 @@ def extract_class(features, columns):
 
 
 def color_bands(ax):
-    # Give every band its distinct color:
+    # Give bands different colors:
     colors = plt.get_cmap('tab10').colors
 
-    # Create pairs (low, high) for intervals (enumerate() provides an index for each interval):
-    # Check audio_processing.py (line TODO: add line number when done) for exact band intervals
+    # Create pairs (low, high) for intervals + index each interval:
+    # [0, 1000), [1000, 2000), [2000, 4000), [4000, 6000), [6000, 8000]
     for i, (low, high) in enumerate(zip(BANDS[:-1], BANDS[1:])):
         ax.axvspan(low, high, facecolor=colors[i], alpha=0.15)
         ax.axvline(low, color='gray', linewidth=0.8) # Mark freq boundaries.
@@ -167,11 +158,21 @@ def band_energy_plot(data_dir, name="train_band_energy_spectrum.png", apply_rms_
     plt.show()
 
 
+def extract_training_features(data_dir, ftype="extended_summary", apply_rms_filter=True):
+    train = load_metadata(data_dir, 'train')
+    features = create_feature_matrix(train, ftype=ftype, apply_rms_filter=apply_rms_filter)
+
+    # Align labels with the feature matrix by WAV file name:
+    features['label'] = train.set_index('name')['label'].reindex(features.index)
+    return features
+
+
 
 if __name__ == "__main__":
     data_dir = Path(__file__).resolve().parent / "data"
     apply_rms_filter = True
-    # training_features = extract_training_features(data_dir, apply_rms_filter=apply_rms_filter)
+    ftype = "extended_summary"
+    training_features = extract_training_features(data_dir=data_dir, ftype=ftype, apply_rms_filter=apply_rms_filter)
 
     # frequency_bands_plot(data_dir=data_dir)
     # band_energy_plot(data_dir=data_dir, apply_rms_filter=apply_rms_filter)
