@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
-import librosa
 from pathlib import Path
+
+from audio_processing import read_audio_mono
 
 
 def audio_audit(data_dir):
@@ -11,7 +12,7 @@ def audio_audit(data_dir):
     records = []
 
     for path in paths:
-        y, sr = librosa.load(path, sr=None, mono=False)
+        y, sr = read_audio_mono(path)
 
         n_samples = y.shape[-1] # Number of audio samples.
         n_channels = 1 if y.ndim == 1 else y.shape[0] # Number of audio channels (if mono librosa outputs nothing).

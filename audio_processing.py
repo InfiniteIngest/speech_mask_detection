@@ -9,6 +9,11 @@ def read_audio(path):
     y, sr = librosa.load(path, sr=None, mono=False, dtype=np.float32)
     return y, sr
 
+def read_audio_mono(path):
+    # mono=True => audio channels will be averaged into one.
+    y, sr = librosa.load(path, sr=None, mono=True)
+    return y, sr
+
 
 def mono_and_optionally_resample_audio(y, sr, target_sr=None):
     # Convert to mono => audio channels will be averaged.
@@ -87,6 +92,17 @@ def rms_filter(rms, rel_threshold_floor=40, abs_threshold_floor=1e-8):
     return rms > threshold
 
 
+# Apply rms_filter:
+def keep_frames(rms, apply_rms_filter):
+    # Keep all frames (in case rms_filter=False)
+    keep = np.ones(rms.size, dtype=bool)
+
+    if apply_rms_filter:
+        keep = rms_filter(rms=rms)
+
+    return keep
+
+
 # -----------------------------------------------------------------------------------------------------------------
 
 
@@ -103,6 +119,34 @@ BANDS = (0, 1000, 2000, 4000, 6000, 8000) # 5 non-overlapping freq bands.
 # B4: [6000, 8000] => slots 192-256
 
 
+def extract_band_energy(power_spectogram, fft_frequencies):
+    # Sum energy in 5 non-overlapping freq bands (last band includes Nyquist frequency = sr/2):
+
+    # np.digitize() => identify the interval to which each freq belongs.
+    # np.clip() bc I want 8000 Hz to still be in B4.
+    band_index = np.clip(np.digitize(fft_frequencies, bins=BANDS) - 1, 0, len(BANDS) - 2)
+    band_matrix = np.arange(len(BANDS) - 1)[:, None] == band_index
+
+    energy = band_matrix @ power_spectogram  # Matrix multiplication with the power spectogram.
+    return energy
+
+
+def extract_band_ratios(energy):
+    eps = 1e-12 # 10^(-12) to prevent div by 0
+
+    # Energy ratios relative to first freq band (=> B1/B0, B2/B0, B3/B0, B4/B0)
+    ratios = 10 * np.log10((energy[1:] + eps) / (energy[:1] + eps))
+    return ratios
+
+
+def extract_mel_features(power_spectogram, sr, n_fft):
+    # Mel spectogram (64 mel freq bands):
+    mel = librosa.feature.melspectogram(S=power_spectogram, sr=sr, n_fft=n_fft, n_mels=64, fmax=sr / 2)
+    # Log-Mel spectogram:
+    log_mel = librosa.power_to_db(mel, ref=1.0, top_db=None)
+    return mel, log_mel
+
+
 def summarize(values):
     # Mean, std dev, 10th & 90th percentiles.
     return np.column_stack((
@@ -114,36 +158,22 @@ def summarize(values):
 
 def extract_features(y, sr=16000, apply_rms_filter=True):
     n_fft, magnitude_spectogram, power_spectogram, rms, fft_frequencies = frequency_analysis(y, sr)
+    keep = keep_frames(rms=rms, apply_rms_filter=apply_rms_filter)
 
-    # Keep all frames (in case rms_filter=False)
-    keep = np.ones(rms.size, dtype=bool)
-
-    if apply_rms_filter:
-        keep = rms_filter(rms=rms)
-
-    # Mel spectogram (64 mel freq bands):
-    mel = librosa.feature.melspectogram(S=power_spectogram, sr=sr, n_fft=n_fft, n_mels=64, fmax=sr/2)
-
-    # Log-Mel spectogram:
-    log_mel = librosa.power_to_db(mel, ref=1.0, top_db=None)
+    # Extract Mel spectogram && Log-Mel spectogram:
+    mel, log_mel = extract_mel_features(power_spectogram, sr, n_fft)
 
     # MFCC (20 coefs; 20 is librosa default):
     mfcc = librosa.feature.mfcc(S=log_mel, sr=sr, n_mfcc=20)
     # TODO: Try other n_mfcc.
 
-    # Sum energy in 5 non-overlapping freq bands (last band includes Nyquist frequency = sr/2):
+    # Extract band energy:
+    energy = extract_band_energy(power_spectogram, fft_frequencies)
 
-    # np.digitize() => identify the interval to which each freq belongs.
-    # np.clip() bc I want 8000 Hz to still be in B4.
-    band_index = np.clip(np.digitize(fft_frequencies, bins=BANDS) - 1, 0, len(BANDS) - 2)
-    band_matrix = np.arange(len(BANDS)-1)[:, None] == band_index
+    # Extract band ratios:
+    ratios = extract_band_ratios(energy)
 
-    energy = band_matrix @ power_spectogram # Matrix multiplication with the power spectogram.
-
-    # Energy ratios relative to first freq band (=> B1/B0, B2/B0, B3/B0, B4/B0)
-    ratios = 10 * np.log10((energy[1:] + 1e-12) / (energy[:1] + 1e-12))
-
-    # Additional spectral descriptors:
+    # Combine ratios with additional spectral descriptors (centroid, rolloff, flatness):
     additional_descriptors = np.vstack((
         ratios,
         librosa.feature.spectral_centroid(S=magnitude_spectogram, freq=fft_frequencies),
@@ -179,3 +209,21 @@ def create_feature_matrix(metadata, ftype="extended_summary", apply_rms_filter=T
     matrix = np.stack([extract_features_from_file(path, apply_rms_filter=apply_rms_filter)[ftype] for path in metadata.path])
     df = pd.DataFrame(matrix, index=metadata.name)
     return df
+
+
+# TODO: Try ref=np.max (max power in curr WAV)
+def conv_power_to_db(power, ref=1.0):
+    return librosa.power_to_db(power, ref=ref, top_db=None)
+
+
+# -----------------------------------------------------------------------------------------------------------------
+
+
+# Map each STFT frame index to its physical time (in seconds):
+def frame_times(power_spectogram, sr, n_fft):
+    window_hop = round(sr * 0.01)
+    frame_indices = np.arange(power_spectogram.shape[1]) # [0, 1, .... 96] (97 frames total from audio audit)
+    starting_sample_indices = frame_indices * window_hop # [0, 160, .... ]
+    center_sample_indices = starting_sample_indices + n_fft / 2 # [256, 416, ... ]
+    center_sample_indices_secs = center_sample_indices / sr # [0.016, 0.026, ... ]
+    return center_sample_indices_secs
