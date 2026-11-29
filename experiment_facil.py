@@ -4,11 +4,11 @@ import pandas as pd
 from pathlib import Path
 from datetime import datetime
 
-from sklearn.base import clone
-from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support, f1_score
 from sklearn.model_selection import StratifiedKFold, StratifiedGroupKFold
-from sklearn.pipeline import make_pipeline
+from sklearn.base import clone
 from sklearn.preprocessing import StandardScaler
+from sklearn.pipeline import make_pipeline
+from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
 
 from metadata_processing import require
 
@@ -20,7 +20,7 @@ def split_obs(labels, groups=None, seed=SEED):
         splitter = StratifiedKFold(n_splits=3, shuffle=True, random_state=seed)
     else:
         splitter = StratifiedGroupKFold(n_splits=3, shuffle=True, random_state=seed)
-        # Group split prevents recordings from the same group from being in both training and validation.
+        # Group split prevents recordings in the same group from being in both training and validation.
 
     splits = list(splitter.split(labels, labels, groups))
     return splits
@@ -44,7 +44,6 @@ def predict(model, X):
 
 
 # Accuracy score, precision, recall, f1 score, mean f1 score, nr of obs, confusion matrix:
-# Mean f1 score => avg performance across all classes.
 def metrics_for_classification(y_true, y_pred):
     require(y_true.index.equals(y_pred.index), "Truth not aligned to predictions!")
 
