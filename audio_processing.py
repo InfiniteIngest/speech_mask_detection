@@ -1,6 +1,11 @@
+import hashlib
+import json
 import pandas as pd
 import numpy as np
 import librosa
+from pathlib import Path
+
+from metadata_processing import load_metadata, require
 
 
 def read_audio(path):
@@ -100,6 +105,10 @@ def keep_frames(rms, apply_rms_filter):
     if apply_rms_filter:
         keep = rms_filter(rms=rms)
 
+        # No discarding WAVs if all frames fall below the threshold:
+        if not keep.any():
+            keep = np.ones(rms.size, dtype=bool)
+
     return keep
 
 
@@ -194,6 +203,7 @@ def extract_features(y, sr=16000, apply_rms_filter=True):
         "log_mel": log_mel,
         "mfcc_frames": mfcc[:, keep],
         "rms_filter": keep,
+        "rms": rms
     }
 
     return extracted_features
@@ -227,3 +237,20 @@ def frame_times(power_spectrogram, sr, n_fft):
     center_sample_indices = starting_sample_indices + n_fft / 2 # [256, 416, ... ]
     center_sample_indices_secs = center_sample_indices / sr # [0.016, 0.026, ... ]
     return center_sample_indices_secs
+
+
+# -----------------------------------------------------------------------------------------------------------------
+
+
+# Configuration:
+FEATURE_V = "MFCC20-Mel64-V1"
+PREPROCESSING_V = "RMS40" # 40 dB is the threshold
+# MFCC = 4*20=80
+# extended = MFCC+req band ratios+centroid+rolloff+flatness = 80+16+4+4+4 = 108
+FEATURES = {"mfcc_summary":80, "extended_summary":108}
+
+
+def load_features(data_dir, output, apply_rms_filter=True):
+    train = load_metadata(data_dir, "train")
+
+    output = Path(output)
