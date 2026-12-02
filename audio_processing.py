@@ -244,13 +244,61 @@ def frame_times(power_spectrogram, sr, n_fft):
 
 # Configuration:
 FEATURE_V = "MFCC20-Mel64-V1"
-PREPROCESSING_V = "RMS40" # 40 dB is the threshold
-# MFCC = 4*20=80
-# extended = MFCC+req band ratios+centroid+rolloff+flatness = 80+16+4+4+4 = 108
-FEATURES = {"mfcc_summary":80, "extended_summary":108}
+PREPROCESSING_V = "RMS40" # relative -40 dB RMS threshold
 
 
 def load_features(data_dir, output, apply_rms_filter=True):
     train = load_metadata(data_dir, "train")
 
     output = Path(output)
+    output.mkdir(parents=True, exist_ok=True)
+
+    config = {
+        "feature_version": FEATURE_V,
+        "preprocess_version": PREPROCESSING_V,
+        "apply_rms_filter": apply_rms_filter
+    }
+    cache = output / f"train_{FEATURE_V}_{PREPROCESSING_V}_{apply_rms_filter}.npz"
+
+    if not cache.exists():
+        rows = []
+        stats = []
+        train_rows = train.itertuples(index=False)
+
+        for row in train_rows:
+            y, sr = read_audio(row.path)
+            features = extract_features(y, sr, apply_rms_filter=apply_rms_filter)
+            rows.append(features['extended_summary'])
+
+            wav_duration = y.size / sr
+            ms_amplitude = np.mean(y**2) # mean squared
+            rms_amplitude = np.sqrt(ms_amplitude) # root mean squared
+            rejection_prop = 1-rms_filter(features['rms']).mean()
+            stats.append([wav_duration, rms_amplitude, rejection_prop])
+
+        rows_st = np.stack(rows) # 108 features*8000 WAV files
+        # Save feature cache:
+        np.savez_compressed(cache, names=train.name.to_numpy(dtype=str), extended=rows_st, stats=np.asarray(stats))
+        # Save config:
+        cache.with_suffix('.json').write_text(json.dumps(config, indent=2), encoding='utf8')
+
+    # Load cache:
+    with np.load(cache) as npz:
+        require(np.array_equal(npz['names'], train.name.to_numpy(dtype=str)), "Cache names are not the same as train names!")
+
+        # Features df w WAV file names as row index:
+        extended = pd.DataFrame(npz['extended'], index=pd.Index(npz['names'], name='name'))
+        # Statistics df w WAV file names as row index:
+        stats = pd.DataFrame(npz['stats'], index=extended.index, columns=['wav_duration', 'rms_amplitude', 'rejection_prop'])
+
+    # Feature matrices (80 MFCC+28 spectral):
+    feature_matrices = {
+            "mfcc_summary": extended.iloc[:, :80],
+            "extended_summary": extended.iloc[:, :108]
+        }
+
+    labels = train.set_index('name').label.reindex(extended.index) # Make WAV file names the index and align with features.
+    # Add hashed labels:
+    config['label_hash'] = hashlib.sha256(train[['name', 'label']].to_csv(index=False).encode()).hexdigest()
+
+    return feature_matrices, labels, stats, config
