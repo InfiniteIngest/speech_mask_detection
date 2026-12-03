@@ -2,17 +2,20 @@ import numpy as np
 import pandas as pd
 from pathlib import Path
 
-from audio_processing import read_audio_mono
+from audio_processing import read_audio, read_audio_mono
 
 
-def audio_audit(data_dir):
+def audio_audit(data_dir, no_mono=True):
     # Get all WAV paths from data directory.
     paths = sorted(Path(data_dir).rglob('*.wav'))
 
     records = []
 
     for path in paths:
-        y, sr = read_audio_mono(path)
+        if no_mono:
+            y, sr = read_audio(path)
+        else:
+            y, sr = read_audio_mono(path)
 
         n_samples = y.shape[-1] # Number of audio samples.
         n_channels = 1 if y.ndim == 1 else y.shape[0] # Number of audio channels (if mono librosa outputs nothing).
@@ -43,7 +46,13 @@ def audio_audit(data_dir):
     # Save audit:
     artifacts_dir = Path(data_dir).parent / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
-    df.to_csv(artifacts_dir / "audio_audit.csv", index=False)
+
+    if no_mono:
+        f_name = "audio_audit_no_mono.csv"
+    else:
+        f_name = "audio_audit.csv"
+
+    df.to_csv(artifacts_dir / f_name, index=False)
 
     # Print WAV paths:
     print("All WAV files in data directory:")
@@ -60,4 +69,5 @@ def audio_audit(data_dir):
 
 
 if __name__ == "__main__":
-    df = audio_audit("data")
+    no_mono = False
+    df = audio_audit("data", no_mono=no_mono)
