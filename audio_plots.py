@@ -1,7 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from pathlib import Path
-
 from metadata_processing import load_metadata
 from audio_processing import ( read_audio_mono,
                                frequency_analysis,

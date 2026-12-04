@@ -6,7 +6,6 @@ from catboost import CatBoostClassifier
 from sklearn.model_selection import GridSearchCV
 from sklearn.base import clone
 from time import perf_counter
-
 from experiment_facil import SEED, fit_model, predict, metrics_for_classification, log_experiment
 
 

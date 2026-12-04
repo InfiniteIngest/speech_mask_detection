@@ -1,5 +1,6 @@
 import json
 import joblib
+import numpy as np
 import pandas as pd
 from pathlib import Path
 from datetime import datetime
@@ -8,7 +9,6 @@ from sklearn.base import clone
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import make_pipeline
 from sklearn.metrics import accuracy_score, confusion_matrix, precision_recall_fscore_support
-
 from metadata_processing import require
 
 SEED = 2026
@@ -34,20 +34,21 @@ def fit_model(estimator, X_train, y_train, scale=True):
         scaler = StandardScaler()
         model = make_pipeline(scaler, model)
 
-    return model.fit(X_train, y_train)
+    fitted_model = model.fit(X_train, y_train)
+    return fitted_model
 
 
 def predict(model, X):
-    labels = pd.Series(model.predict(X), index=X.index, name="label")
+    labels = pd.Series(np.asarray(model.predict(X)).ravel(), index=X.index, name="label")
     return labels
 
 
 # Accuracy score, precision, recall, f1 score, mean f1 score, nr of obs, confusion matrix:
 def metrics_for_classification(y_true, y_pred):
-    require(y_true.index.equals(y_pred.index), "Truth not aligned to predictions!")
+    require(y_true.index.equals(y_pred.index), "Truth not aligned with predictions!")
 
     accuracy = accuracy_score(y_true, y_pred)
-    precision, recall, f1score, n_obs = precision_recall_fscore_support(y_true, y_pred, labels=[0,1])
+    precision, recall, f1score, n_obs = precision_recall_fscore_support(y_true, y_pred, labels=[0,1], zero_division=0)
     mean_f1score = f1score.mean()
     conf_matrix = confusion_matrix(y_true, y_pred, labels=[0,1])
 
@@ -69,14 +70,14 @@ def metrics_for_classification(y_true, y_pred):
 
 
 # Log experiment runs:
-def log_experiment(output, config, y_true, y_pred, model):
+def log_experiment(output, config, y_true, y_pred, scores=None, model=None):
     output = Path(output)
     metrics = metrics_for_classification(y_true, y_pred)
 
-    # Experiment ID:
+    # Experiment run ID:
     timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    exp_id = f"{config['model']}_{timestamp}"
-    folder = output / exp_id
+    run_id = f"{config['model']}_{timestamp}"
+    folder = output / run_id
     folder.mkdir(parents=True, exist_ok=False)
 
     # Save experiment configuration:
@@ -93,9 +94,36 @@ def log_experiment(output, config, y_true, y_pred, model):
         "true": y_true.to_numpy(),
         "prediction": y_pred.to_numpy()
     })
+
+    if scores is not None:
+        predictions["score"] = scores.to_numpy()
+
     predictions.to_csv(folder / "predictions.csv", index=False)
+    pd.DataFrame(metrics["confusion_matrix"], index=[0,1], columns=[0,1]).to_csv(folder / "confusion_matrix.csv")
+
+    # Save experiment run as CSV:
+    experiments_path = metrics_path = folder / "experiments.csv"
+
+    # Store config:
+    record = {
+        "run_id": run_id,
+        "model": config["model"],
+        "features": config["features"],
+        "split_strategy": config["split_strategy"],
+        "params": json.dumps(config["params"]),
+        "time_seconds": config["time_seconds"]
+    }
+
+    # Add evaluation metrics:
+    for key, value in metrics.items():
+        if key != "confusion_matrix":
+            record[key] = value
+
+    # Append experiment to CSV:
+    pd.DataFrame([record]).to_csv(experiments_path,mode="a",header=not experiments_path.exists(),index=False)
 
     # Save fitted model:
-    joblib.dump(model, folder / "model.joblib")
+    if model is not None:
+        joblib.dump(model, folder / "model.joblib")
 
     return folder
