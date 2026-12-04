@@ -1,16 +1,28 @@
+import argparse
 from pathlib import Path
+from threadpoolctl import threadpool_limits
 from audio_processing import load_features
 
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+
     data_dir = Path(__file__).resolve().parent / "data"
+    parser.add_argument("data", type=Path, nargs="?" ,default=data_dir)
+
     artifacts_dir = Path(data_dir).parent / "artifacts"
     output_dir = artifacts_dir / "cache"
-    apply_rms_filter = True
-    feature_matrices, labels, stats, config = load_features(data_dir=data_dir, output=output_dir, apply_rms_filter=apply_rms_filter)
+    parser.add_argument("--output", type=Path, default=output_dir)
 
-    print({
-        "mfcc_summary": feature_matrices["mfcc_summary"].shape,
-        "extended_summary": feature_matrices["extended_summary"].shape
-    })
+    parser.add_argument("--include-frames", action="store_true")
+
+    args = parser.parse_args()
+
+    with threadpool_limits(limits=1):
+        for split in ["train", "validation", "test"]:
+            feature_matrices, labels, stats, config = load_features(args.data, args.output, split=split, include_frames=args.include_frames)
+
+            print(split)
+            for name, vals in feature_matrices.items():
+                print(f"{name} : {vals.shape}")

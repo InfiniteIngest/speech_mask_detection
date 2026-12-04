@@ -247,8 +247,8 @@ FEATURE_V = "MFCC20-Mel64-V1"
 PREPROCESSING_V = "RMS40" # relative -40 dB RMS threshold
 
 
-def load_features(data_dir, output, apply_rms_filter=True):
-    train = load_metadata(data_dir, "train")
+def load_features(data_dir, output, apply_rms_filter=True, split="train", include_frames=False):
+    metadata = load_metadata(data_dir, split)
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -258,14 +258,16 @@ def load_features(data_dir, output, apply_rms_filter=True):
         "preprocess_version": PREPROCESSING_V,
         "apply_rms_filter": apply_rms_filter
     }
-    cache = output / f"train_{FEATURE_V}_{PREPROCESSING_V}_{apply_rms_filter}.npz"
+    cache = output / f"{split}_{FEATURE_V}_{PREPROCESSING_V}_{apply_rms_filter}_{include_frames}.npz"
 
     if not cache.exists():
         rows = []
         stats = []
-        train_rows = train.itertuples(index=False)
+        mel_rows = []
+        mfcc_rows = []
+        metadata_rows = metadata.itertuples(index=False)
 
-        for row in train_rows:
+        for row in metadata_rows:
             y, sr = read_audio(row.path)
             features = extract_features(y, sr, apply_rms_filter=apply_rms_filter)
             rows.append(features['extended_summary'])
@@ -276,15 +278,28 @@ def load_features(data_dir, output, apply_rms_filter=True):
             rejection_prop = 1-rms_filter(features['rms']).mean()
             stats.append([wav_duration, rms_amplitude, rejection_prop])
 
-        rows_st = np.stack(rows) # 108 features*8000 WAV files
+            if include_frames:
+                mel_rows.append(features['log_mel'].astype(np.float32))
+                frames = np.full((97,20), np.nan, dtype=np.float32)
+                frames[features["rms_filter"]] = features["mfcc_frames"].T
+                mfcc_rows.append(frames)
+
+        arrs ={
+            "names": metadata.name.to_numpy(dtype=str),
+            "extended": np.stack(rows),
+            "stats": np.stack(stats)
+        }
+        if include_frames:
+            arrs.update(log_mel=np.stack(mel_rows), mfcc_frames=np.stack(mfcc_rows))
+
         # Save feature cache:
-        np.savez_compressed(cache, names=train.name.to_numpy(dtype=str), extended=rows_st, stats=np.asarray(stats))
+        np.savez(cache, **arrs)
         # Save config:
         cache.with_suffix('.json').write_text(json.dumps(config, indent=2), encoding='utf8')
 
     # Load cache:
     with np.load(cache) as npz:
-        require(np.array_equal(npz['names'], train.name.to_numpy(dtype=str)), "Cache names are not the same as train names!")
+        require(np.array_equal(npz['names'], metadata.name.to_numpy(dtype=str)), f"Cache names are not the same as {split} names!")
 
         # Features df w WAV file names as row index:
         extended = pd.DataFrame(npz['extended'], index=pd.Index(npz['names'], name='name'))
@@ -294,11 +309,19 @@ def load_features(data_dir, output, apply_rms_filter=True):
     # Feature matrices (80 MFCC+28 spectral):
     feature_matrices = {
             "mfcc_summary": extended.iloc[:, :80],
-            "extended_summary": extended.iloc[:, :108]
+            "extended_summary": extended
         }
+    if include_frames:
+        log_mel = npz['log_mel']
+        mfcc_frames = npz['mfcc_frames']
+        feature_matrices["log_mel"] = log_mel
+        feature_matrices["mfcc_frames"] = mfcc_frames
 
-    labels = train.set_index('name').label.reindex(extended.index) # Make WAV file names the index and align with features.
-    # Add hashed labels:
-    config['label_hash'] = hashlib.sha256(train[['name', 'label']].to_csv(index=False).encode()).hexdigest()
+    labels = None
+    if split != "test":
+        labels = metadata.set_index('name').label.reindex(extended.index)  # Make WAV file names the index and align with features.
+
+        # Add hashed labels:
+        config['label_hash'] = hashlib.sha256(metadata[['name', 'label']].to_csv(index=False).encode()).hexdigest()
 
     return feature_matrices, labels, stats, config
