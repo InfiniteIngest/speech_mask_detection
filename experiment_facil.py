@@ -75,7 +75,7 @@ def log_experiment(output, config, y_true, y_pred, scores=None, model=None):
     metrics = metrics_for_classification(y_true, y_pred)
 
     # Experiment run ID:
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S_f%")
     run_id = f"{config['model']}_{timestamp}"
     folder = output / run_id
     folder.mkdir(parents=True, exist_ok=False)
