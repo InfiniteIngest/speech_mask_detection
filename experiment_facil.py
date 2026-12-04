@@ -38,11 +38,6 @@ def fit_model(estimator, X_train, y_train, scale=True):
     return fitted_model
 
 
-def predict(model, X):
-    labels = pd.Series(np.asarray(model.predict(X)).ravel(), index=X.index, name="label")
-    return labels
-
-
 # Accuracy score, precision, recall, f1 score, mean f1 score, nr of obs, confusion matrix:
 def metrics_for_classification(y_true, y_pred):
     require(y_true.index.equals(y_pred.index), "Truth not aligned with predictions!")
