@@ -104,7 +104,7 @@ def log_failed_eval(output, name, features, params, err):
     pd.DataFrame([failed_eval]).to_csv(fail_pth, mode="a", header=False, index=False)
 
 
-def eval_model(name, estimator, scale, X, labels, splits, features, config, output, split_strategy="stratified_group_3_fold"):
+def eval_model(name, estimator, scale, X, labels, splits, features, config, output, split_strategy="stratified_3_fold"):
     start = perf_counter()
     params = estimator.get_params()
     full_config = config | {

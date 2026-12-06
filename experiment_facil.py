@@ -25,6 +25,17 @@ def split_obs(labels, groups=None, seed=SEED):
     return splits
 
 
+# def split_obs(labels, seed=SEED):
+#     splitter = StratifiedKFold(
+#         n_splits=3,
+#         shuffle=True,
+#         random_state=seed
+#     )
+#
+#     splits = list(splitter.split(labels, labels))
+#     return splits
+
+
 def fit_model(estimator, X_train, y_train, scale=True):
     require(X_train.index.equals(y_train.index), "Features not aligned to labels!")
 
