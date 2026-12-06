@@ -7,9 +7,7 @@ from pathlib import Path
 from threadpoolctl import threadpool_limits
 from time import perf_counter
 from sklearn.linear_model import LogisticRegression
-from transformers.utils.import_utils import candidates
-
-from metadata_processing import load_template, export_submission, require
+from metadata_processing import load_template, export_submission
 from audio_processing import load_features, FEATURE_V, PREPROCESSING_V
 from experiment_facil import SEED, split_obs, log_experiment, metrics_for_classification
 from classifiers import basic_models, catboost_models, eval_model, fit_best, predict_model
@@ -359,3 +357,92 @@ def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, 
     )
 
 
+
+if __name__ == "__main__":
+    with threadpool_limits(limits=1):
+        parser = argparse.ArgumentParser()
+
+        parser.add_argument("data", type=Path)
+        artifacts_dir = Path(__file__).resolve().parent / "artifacts"
+        parser.add_argument("--output", type=Path, default=artifacts_dir)
+        parser.add_argument("--models",nargs="+",choices=["knn", "linear_svm", "rbf_svm", "catboost"],default=["knn", "linear_svm", "rbf_svm", "catboost"])
+        parser.add_argument("--no-rms-filter", action="store_true")
+        parser.add_argument("--no-ablation", action="store_true")
+        parser.add_argument("--refit", action="store_true")
+        args = parser.parse_args()
+
+        used_model_families = set()
+
+        for name in args.models:
+
+            if name.endswith("_svm"):
+                used_model_families.add("svm")
+            else:
+                used_model_families.add(name)
+
+
+        # Init output dirs:
+        output = args.output
+        output.mkdir(parents=True, exist_ok=True)
+        experiments_output = output / "experiments"
+        experiments_output.mkdir(parents=True, exist_ok=True)
+
+        # Identical preprocessing settings:
+        kwargs = {
+            "output": output / "cache",
+            "apply_rms_filter": not args.no_rms_filter,
+            "include_frames": False
+        }
+
+        # Load training obs:
+        train, y_train, stats, config = load_features(args.data,split="train",**kwargs)
+        # Save statis:
+        stats.to_csv(output / "train_audio_stats.csv")
+
+        # Cross-validation && hyperparameter eval:
+        runs = evaluate_models(train,y_train,config,experiments_output,args.models,ablation=not args.no_ablation)
+        # Summary of the cross-validation experiments:
+        records = []
+        for run in runs:
+            config = run["config"]
+            fold_scores = config["fold_scores"]
+            record = {
+                "run_id": run["folder"].name,
+                "model": config["model"],
+                "features": config["features"],
+                "params": json.dumps(config["params"]),
+                "cv_mean": float(np.mean(fold_scores)),
+                "cv_std": float(np.std(fold_scores))
+            }
+            records.append(record)
+
+        summary = pd.DataFrame(records)
+
+        # Rank experiments according to mean cross-valid accuracy:
+        summary = summary.sort_values("cv_mean", ascending=False)
+        summary.to_csv(output / "cv_results.csv",index=False)
+
+        # Select best 2 classifiers (using training cross-valid results):
+        best_two = best_two_models(runs)
+        # Evaluate best 2 classifiers on validation dataset:
+        valid, y_valid, valid_stats, valid_config = load_features(args.data,split="validation",**kwargs)
+        candidates = validate_models(best_two,train,y_train,valid,y_valid,valid_config,experiments_output)
+        # Save validation predictions:
+        diagnostics = valid_stats.assign(label=y_valid)
+
+        for candidate in candidates:
+            name = candidate["name"]
+            predictions = candidate["predictions"]
+            diagnostics[name] = predictions
+            # Check if each observation was classified correctly:
+            diagnostics[name + "_correct"] = predictions == y_valid
+
+        diagnostics.to_csv(output / "validation_audio_errors.csv")
+
+        # Generate predictions:
+        test, _, _, _ = load_features(args.data,split="test",**kwargs)
+        test_index = test[SUMMARY].index # Get filenames of test obs.
+        template = load_template(args.data) # Load submission template.
+
+        # Generate submissions with best 2:
+        gen_submissions(candidates,train,y_train,valid,y_valid,test,template,test_index,output / "submissions",refit=args.refit)
