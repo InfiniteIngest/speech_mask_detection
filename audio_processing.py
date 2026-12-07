@@ -274,7 +274,7 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
             wav_duration = y.size / sr
             ms_amplitude = np.mean(y**2) # mean squared
             rms_amplitude = np.sqrt(ms_amplitude) # root mean squared
-            rejection_prop = 1-rms_filter(features['rms']).mean()
+            rejection_prop = 1-features["rms_filter"].mean()
             stats.append([wav_duration, rms_amplitude, rejection_prop])
 
             if include_frames:
@@ -292,7 +292,9 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
             arrs.update(log_mel=np.stack(mel_rows), mfcc_frames=np.stack(mfcc_rows))
 
         # Save feature cache:
-        np.savez(cache, **arrs)
+        temporary = cache.with_suffix(".tmp.npz")
+        np.savez(temporary, **arrs)
+        temporary.replace(cache)
         # Save config:
         cache.with_suffix('.json').write_text(json.dumps(config, indent=2), encoding='utf8')
 
@@ -305,16 +307,16 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
         # Statistics df w WAV file names as row index:
         stats = pd.DataFrame(npz['stats'], index=extended.index, columns=['wav_duration', 'rms_amplitude', 'rejection_prop'])
 
-    # Feature matrices (80 MFCC+28 spectral):
-    feature_matrices = {
-            "mfcc_summary": extended.iloc[:, :80],
-            "extended_summary": extended
-        }
-    if include_frames:
-        log_mel = npz['log_mel']
-        mfcc_frames = npz['mfcc_frames']
-        feature_matrices["log_mel"] = log_mel
-        feature_matrices["mfcc_frames"] = mfcc_frames
+        # Feature matrices (80 MFCC+28 spectral):
+        feature_matrices = {
+                "mfcc_summary": extended.iloc[:, :80],
+                "extended_summary": extended
+            }
+        if include_frames:
+            log_mel = npz['log_mel']
+            mfcc_frames = npz['mfcc_frames']
+            feature_matrices["log_mel"] = log_mel
+            feature_matrices["mfcc_frames"] = mfcc_frames
 
     labels = None
     if split != "test":

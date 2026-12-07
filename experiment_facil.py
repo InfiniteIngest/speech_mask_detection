@@ -1,6 +1,5 @@
 import json
 import joblib
-import numpy as np
 import pandas as pd
 from pathlib import Path
 from datetime import datetime
@@ -81,7 +80,7 @@ def log_experiment(output, config, y_true, y_pred, scores=None, model=None):
     metrics = metrics_for_classification(y_true, y_pred)
 
     # Experiment run ID:
-    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S_f%")
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S_%f")
     run_id = f"{config['model']}_{timestamp}"
     folder = output / run_id
     folder.mkdir(parents=True, exist_ok=False)
@@ -108,7 +107,7 @@ def log_experiment(output, config, y_true, y_pred, scores=None, model=None):
     pd.DataFrame(metrics["confusion_matrix"], index=[0,1], columns=[0,1]).to_csv(folder / "confusion_matrix.csv")
 
     # Save experiment run as CSV:
-    experiments_path = metrics_path = folder / "experiments.csv"
+    experiments_path = output / "experiments.csv"
 
     # Store config:
     record = {

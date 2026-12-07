@@ -27,7 +27,7 @@ def basic_models():
 
     # RBF SVM:
     C_vals = [0.1, 1, 10]
-    gamma_vals = ['scale',0.1]
+    gamma_vals = ['scale',0.01]
 
     for C in C_vals:
         for gamma in gamma_vals:
@@ -101,7 +101,7 @@ def log_failed_eval(output, name, features, params, err):
         "error": str(err),
     }
 
-    pd.DataFrame([failed_eval]).to_csv(fail_pth, mode="a", header=False, index=False)
+    pd.DataFrame([failed_eval]).to_csv(fail_pth, mode="a", header=not fail_pth.exists(), index=False)
 
 
 def eval_model(name, estimator, scale, X, labels, splits, features, config, output, split_strategy="stratified_3_fold"):

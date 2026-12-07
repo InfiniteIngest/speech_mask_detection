@@ -14,7 +14,7 @@ def predict_bundle(bundle, features, idx):
     probabilities = []
 
     for classifier in classifs:
-        X = features[classifier["feature"]]
+        X = features[classifier["features"]]
         model = classifier["model"]
 
         # Classification scores:
@@ -28,8 +28,7 @@ def predict_bundle(bundle, features, idx):
         probabilities.append(calibrated_prediction_scores)
 
     # Mean:
-    mean_calibrated_prediction_score = np.mean(calibrated_prediction_scores, axis=0)
-
+    mean_calibrated_prediction_score = np.mean(probabilities,axis=0)
     # mean > 0.5 -> 1 and mean <= 0.5 -> 0.
     predictions = (mean_calibrated_prediction_score > 0.5).astype(int)
 

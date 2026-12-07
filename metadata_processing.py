@@ -1,12 +1,6 @@
 import pandas as pd
 from pathlib import Path
 
-SIZES = {
-    "train": 8000,
-    "validation": 1000,
-    "test": 3000
-    }
-
 
 def load_metadata(root, split):
     root = Path(root)

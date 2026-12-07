@@ -150,15 +150,14 @@ def validate_models(best_two_models, train, y_train, valid, y_valid, valid_confi
         pred = pd.Series(predictions, index=y_valid.index, name="label")
         calibrated_scores = pd.Series(probabilities, index=y_valid.index, name="score")
 
-
         # Store hyperparams of fitted classifiers:
-        fitted_params = {}
-        model_params = model.get_params().items()
+        fitted_params = (
+            model.steps[-1][1]
+            if run["config"]["scale"]
+            else model
+        ).get_params()
 
-        for key, val in model_params:
-            fitted_params[key] = val
-
-        # Create config for validating models:
+        # Config for validating models:
         config = run["config"] | {
             "split_strategy": "validation",
             "validation_label_hash": valid_config.get("label_hash"),
@@ -166,8 +165,11 @@ def validate_models(best_two_models, train, y_train, valid, y_valid, valid_confi
             "calibrated": True,
             "time_seconds": perf_counter() - start
         }
+
         # Save config:
         folder = log_experiment(output,config,y_valid,pred,calibrated_scores,model=model)
+        # Save fitted probability calibrator:
+        joblib.dump(calibration,folder / "calibration.joblib")
 
         # Metrics for classification:
         metrics = metrics_for_classification(y_valid, pred)
@@ -190,6 +192,8 @@ def validate_models(best_two_models, train, y_train, valid, y_valid, valid_confi
         print(metrics)
         print("--------------------------------")
 
+    if len(candidates) < 2:
+        return candidates
 
     # Equal-weight ensemble using calibrated probabilities; each one of the best 2 classifiers will contribute to the final prediction equally:
     member_probabilities = []
@@ -229,9 +233,9 @@ def validate_models(best_two_models, train, y_train, valid, y_valid, valid_confi
         "seed": SEED
     }
 
-
     # Save experiment:
     folder = log_experiment(output,config,y_valid,pred,scores)
+
     # Compute metrics for classification:
     metrics = metrics_for_classification(y_valid, pred)
 
@@ -286,19 +290,71 @@ def concatenate_features(train, valid):
     return concatenated
 
 
-# Generate submission
-def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, test_index, output, refit=False):
+# Refit a selected classifier on training and validation data:
+def refit_member(member, features, labels, splits, output):
+    run = member["run"]
+    config = run["config"]
+    name = config["model"]
+    estimator = run["estimator"]
+    scale = config["scale"]
+    feature_type = config["features"]
 
+    # Generate new out-of-fold prediction scores:
+    refit_run = eval_model(name,estimator,scale,features[feature_type],labels,splits,feature_type,config,output)
+
+    # Fit new probability calibrator:
+    calibration = LogisticRegression(random_state=SEED)
+    scores = refit_run["scores"].to_numpy().reshape(-1, 1)
+    calibration.fit(scores, labels.to_numpy())
+
+    # Retrain the classifier on labeled obs:
+    model = fit_best(refit_run, features, labels)
+
+    return {
+        "features": feature_type,
+        "model": model,
+        "calibration": calibration
+    }
+
+
+# Generate submission:
+def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, test_index, output, refit=False):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
 
-    # Rank 2 best candidates:
-    sorted_candidates = sorted(candidates,key=lambda candidate: candidate["metrics"]["accuracy"],reverse=True)
+    # Rank 2 best candidates using original validation metrics:
+    sorted_candidates = sorted(
+        candidates,
+        key=lambda candidate: candidate["metrics"]["accuracy"],
+        reverse=True
+    )
     selected = sorted_candidates[:2]
+
+    # Combine training and validation data if refitting:
+    refitted_models = {}
+
+    if refit:
+        combined_features = concatenate_features(train, valid)
+
+        combined_labels = pd.concat(
+            [y_train, y_valid],
+            axis=0
+        )
+
+        if not combined_labels.index.is_unique:
+            raise ValueError("Duplicate filenames in combined dataset!")
+
+        # Identical CV splits for all refitted classifiers:
+        splits = split_obs(combined_labels)
+
+        refit_output = output / "refit_experiments"
+        refit_output.mkdir(parents=True, exist_ok=True)
 
     # Store info abt the generated submissions:
     manifest = []
+
     for rank, candidate in enumerate(selected, start=1):
+
         if "members" in candidate:
             members = candidate["members"]
         else:
@@ -311,11 +367,32 @@ def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, 
 
             feature_type = member["run"]["config"]["features"]
 
-            member_model = {
-                "features": feature_type,
-                "model": member["model"],
-                "calibration": member["calibration"]
-            }
+            if refit:
+
+                # Identify the original CV experiment:
+                run_id = member["run"]["folder"].name
+
+                # Avoid refitting the same classifier multiple times:
+                if run_id not in refitted_models:
+
+                    refitted_models[run_id] = refit_member(
+                        member,
+                        combined_features,
+                        combined_labels,
+                        splits,
+                        refit_output
+                    )
+
+                member_model = refitted_models[run_id]
+
+            else:
+
+                member_model = {
+                    "features": feature_type,
+                    "model": member["model"],
+                    "calibration": member["calibration"]
+                }
+
             member_models.append(member_model)
 
         # Construct model bundle:
@@ -328,9 +405,10 @@ def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, 
 
         # Generate test predictions:
         pred = predict_bundle(bundle, test, test_index)
+
         # Export predictions in Kaggle format:
         path = output / f"submission_{rank}.csv"
-        submission = export_submission(pred,template,path)
+        submission = export_submission(pred, template, path)
 
         # Save fitted classifiers, calibrators and preprocessing config:
         model_path = path.with_suffix(".joblib")
@@ -342,13 +420,17 @@ def gen_submissions(candidates, train, y_train, valid, y_valid, test, template, 
             "model": candidate["name"],
             "validation_run": candidate["folder"].name,
             "validation_metrics": candidate["metrics"],
-            "refit_train_and_validation": refit
+            "refit_train_and_validation": refit,
+            "training_samples": (
+                len(combined_labels) if refit else len(y_train)
+            )
         }
+
         manifest.append(record)
 
         print(f"Saved {path}: {len(submission)} predictions")
 
-    # Save sub manifest:
+    # Save submission manifest:
     manifest_path = output / "manifest.json"
 
     manifest_path.write_text(
