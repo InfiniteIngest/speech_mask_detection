@@ -30,6 +30,7 @@ def validate_submission(submission, template):
     require(list(submission.columns) == submission_columns, "Should be name,label!")
     template_names = template.name.to_list()
     require(submission.name.to_list() == template_names, "Wrong template!")
+    require(submission.name.is_unique,"Duplicates!")
 
 
 def export_submission(predictions, template, path):

@@ -300,7 +300,7 @@ def refit_member(member, features, labels, splits, output):
     feature_type = config["features"]
 
     # Generate new out-of-fold prediction scores:
-    refit_run = eval_model(name,estimator,scale,features[feature_type],labels,splits,feature_type,config,output)
+    refit_run = eval_model(name,estimator,scale,features[feature_type],labels,splits,feature_type,config,output,split_strategy="refit_stratified_3_fold")
 
     # Fit new probability calibrator:
     calibration = LogisticRegression(random_state=SEED)
