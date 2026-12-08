@@ -1,0 +1,27 @@
+{
+  "feature_version": "MFCC20-Mel64-V1",
+  "preprocess_version": "RMS40",
+  "apply_rms_filter": true,
+  "label_hash": "684957c014a501285060813223284bfa8b0944d91e936749c69a3d473fb11ab7",
+  "model": "knn",
+  "features": "extended_summary",
+  "scale": true,
+  "params": {
+    "algorithm": "auto",
+    "leaf_size": 30,
+    "metric": "euclidean",
+    "metric_params": null,
+    "n_jobs": null,
+    "n_neighbors": 7,
+    "p": 2,
+    "weights": "uniform"
+  },
+  "split_strategy": "stratified_3_fold",
+  "seed": 2026,
+  "fold_scores": [
+    0.7109111361079865,
+    0.7247844019497562,
+    0.7153038259564891
+  ],
+  "time_seconds": 0.9887912000995129
+}

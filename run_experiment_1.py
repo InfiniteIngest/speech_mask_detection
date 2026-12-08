@@ -195,7 +195,8 @@ def validate_models(best_two_models, train, y_train, valid, y_valid, valid_confi
     if len(candidates) < 2:
         return candidates
 
-    # Equal-weight ensemble using calibrated probabilities; each one of the best 2 classifiers will contribute to the final prediction equally:
+    # Equal-weight ensemble using calibrated probabilities.
+    # Each one of the best 2 classifiers will contribute to the final prediction equally.
     member_probabilities = []
 
     for candidate in candidates:
