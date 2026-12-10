@@ -6,6 +6,8 @@ from sklearn.svm import SVC
 from catboost import CatBoostClassifier
 from sklearn.base import clone
 from time import perf_counter
+import torch
+from torch import nn
 from experiment_facil import SEED, fit_model, metrics_for_classification, log_experiment
 
 
@@ -50,6 +52,50 @@ def catboost_models():
                                           learning_rate=learning_rate,depth=depth,random_state=SEED,verbose=False,
                                           allow_writing_files=False,thread_count=3)
             models.append(("catboost",catboost,False))
+
+    return models
+
+
+# CNN:
+def cnn_models(seed=SEED):
+    models = []
+    learning_rates = [1e-3, 3e-4]
+
+    for learning_rate in learning_rates:
+        params = {
+            "learning_rate": learning_rate,
+            "weight_decay": 1e-4, # AdamW.
+            "dropout": 0.25,
+            "batch_size": 64,
+            "epochs": 30,
+            "patience": 5,
+            "early_stop": True,
+            "seed": seed
+        }
+
+        cnn = ("cnn",{"name":"cnn", "params":params},False)
+        models.append(cnn)
+
+    return models
+
+
+# 2-GMM:
+def gmm_models():
+    models = []
+    components = [8,16,32]
+
+    for component in components:
+        params = {
+            "n_components": component, # Gaussian components per class.
+            "covariance_type": "diag",
+            "reg_covar": 1e-5, # Add to cov diagonal during fitting.
+            "max_iter": 100,
+            "n_frames": 32, # MFCC frames.
+            "seed": SEED
+        }
+
+        gmm = ("2_gmm",{"name":"2_gmm","params":params},False)
+        models.append(gmm)
 
     return models
 
@@ -199,3 +245,67 @@ def fit_best(run, feature_matrices, labels):
     scale = config["scale"]
     trained_model = train_model(estimator, X, labels, scale)
     return trained_model
+
+
+# -----------------------------------------------------------------------------------------------------------------
+
+
+# Construct block of neural network layers:
+def block_of_nn(in_channels, out_channels):
+    convolution = nn.Conv3d(in_channels, out_channels, kernel_size=3, padding=1) # 3x3 neighborhood.
+    normalization = nn.BatchNorm3d(out_channels)
+    activation = nn.ReLU() # rectified linear unit activation.
+    pooling = nn.MaxPool2d(2)
+
+    block = nn.Sequential(convolution, normalization, activation, pooling)
+    return block
+
+
+# Build CNN:
+def build_cnn(dropout):
+    block_1 = block_of_nn(1, 32) # In: log-Mel spectrogram. Out: 32 feature maps.
+    block_2 = block_of_nn(32, 64) # In: 32 feature maps. Out: 64 new feature maps.
+    block_3 = block_of_nn(64, 128) # Expand the nr of feature maps to 128.
+
+    pooling = nn.AdaptiveAvgPool2d((4, 1)) # 4x1 output.
+    flat = nn.Flatten()
+    drop = nn.Dropout(dropout)
+    linear = nn.Linear(128*4, 1)
+
+    cnn_build = nn.Sequential(block_1, block_2, block_3, pooling, flat, drop, linear)
+    return cnn_build
+
+
+# Normalize CNN inputs (each Mel band):
+def norma_cnn_ins(X, mean, std):
+    normalized = (X.astype(np.float32) - mean) / std
+    normalized_bands = torch.from_numpy(normalized[:,None])
+    return normalized_bands
+
+
+# Training/validation epoch:
+def cnn_epoch(nn, loader, loss_fn, device, optimizer=None): # When optimizer=None func does eval instead of training.
+    training = optimizer is not None
+    nn.train(training) # Switch train/eval mode.
+    loss_sum = 0.0
+
+    with torch.set_grad_enabled(training):
+        # X => spectrogram tensors.
+        # y => labels.
+        for X, y in loader:
+            X, y = X.to(device), y.to(device)
+
+            if training:
+                optimizer.zero_grad()
+
+            logits = nn(X).ravel()
+            loss = loss_fn(logits, y)
+
+            if training:
+                loss.backward()
+                optimizer.step()
+
+            loss_sum += loss.item() * len(y)
+
+    mean_loss = loss_sum / len(loader.dataset)
+    return mean_loss
