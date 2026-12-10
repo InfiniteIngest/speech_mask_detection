@@ -1,0 +1,16 @@
+{
+  "models": [
+    "rbf_svm",
+    "catboost"
+  ],
+  "training_oof": {
+    "disagreement": 0.2045,
+    "both_correct": 0.6705,
+    "at_least_one_correct": 0.875
+  },
+  "official_validation": {
+    "disagreement": 0.196,
+    "both_correct": 0.668,
+    "at_least_one_correct": 0.864
+  }
+}
