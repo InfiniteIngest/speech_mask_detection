@@ -1,0 +1,28 @@
+{
+  "feature_version": "MFCC20-Mel64-V1",
+  "preprocess_version": "RMS40",
+  "apply_rms_filter": true,
+  "label_hash": "684957c014a501285060813223284bfa8b0944d91e936749c69a3d473fb11ab7",
+  "model": "catboost",
+  "features": "extended_summary",
+  "scale": false,
+  "params": {
+    "iterations": 400,
+    "learning_rate": 0.03,
+    "depth": 6,
+    "loss_function": "Logloss",
+    "thread_count": 3,
+    "verbose": false,
+    "eval_metric": "Accuracy",
+    "allow_writing_files": false,
+    "random_state": 2026
+  },
+  "split_strategy": "stratified_3_fold",
+  "seed": 2026,
+  "fold_scores": [
+    0.7330333708286464,
+    0.7251593550806149,
+    0.7336834208552138
+  ],
+  "time_seconds": 34.86345440000878
+}

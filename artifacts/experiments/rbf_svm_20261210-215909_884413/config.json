@@ -1,0 +1,53 @@
+{
+  "feature_version": "MFCC20-Mel64-V1",
+  "preprocess_version": "RMS40",
+  "apply_rms_filter": true,
+  "label_hash": "684957c014a501285060813223284bfa8b0944d91e936749c69a3d473fb11ab7",
+  "model": "rbf_svm",
+  "features": "extended_summary",
+  "scale": true,
+  "params": {
+    "C": 10,
+    "break_ties": false,
+    "cache_size": 512,
+    "class_weight": null,
+    "coef0": 0.0,
+    "decision_function_shape": "ovr",
+    "degree": 3,
+    "gamma": 0.01,
+    "kernel": "rbf",
+    "max_iter": -1,
+    "probability": false,
+    "random_state": 2026,
+    "shrinking": true,
+    "tol": 0.001,
+    "verbose": false
+  },
+  "split_strategy": "validation",
+  "seed": 2026,
+  "fold_scores": [
+    0.7904011998500188,
+    0.7881514810648669,
+    0.8000750187546887
+  ],
+  "time_seconds": 10.527732599992305,
+  "validation_label_hash": "8a587ad7ade727acf570158d6e2f5fbec25d4d48e3927781f48e7997f03be2dd",
+  "fitted_params": {
+    "C": 10,
+    "break_ties": false,
+    "cache_size": 512,
+    "class_weight": null,
+    "coef0": 0.0,
+    "decision_function_shape": "ovr",
+    "degree": 3,
+    "gamma": 0.01,
+    "kernel": "rbf",
+    "max_iter": -1,
+    "probability": false,
+    "random_state": 2026,
+    "shrinking": true,
+    "tol": 0.001,
+    "verbose": false
+  },
+  "calibrated": true
+}
