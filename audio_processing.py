@@ -326,3 +326,43 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
         config['label_hash'] = hashlib.sha256(metadata[['name', 'label']].to_csv(index=False).encode()).hexdigest()
 
     return feature_matrices, labels, stats, config
+
+
+# -----------------------------------------------------------------------------------------------------------------
+
+
+# Sample MFCC frames:
+# Ensure each WAV contributes the same nr of frames for GMM train.
+def sample_mfcc_frames(X,n_frames,seed):
+    valid = np.isfinite(X).all(axis=2) # Check all 20 MFCC coeffs are finite.
+    counts = valid.sum(axis=1,keepdims=True)
+
+    if counts.all() and 1 <= n_frames <= X.shape[1]:
+        # Random nr gen:
+        random_nr_gen = np.random.default_rng(seed)
+
+        # Random order valid frames && put rejected frames at the end:
+        random_vals = random_nr_gen.random(valid.shape)
+        replaced_frames = np.where(valid, random_vals, np.inf) # Replace with +inf.
+        order = np.argsort(replaced_frames,axis=1)
+
+        # Broadcast same seq across every WAV:
+        positions = np.arange(n_frames) # 0, ... n_frames-1
+        wav_seq_shape = (len(X),n_frames)
+        ranks = np.broadcast_to(positions, wav_seq_shape)
+
+        # SWOR if possible else repeat:
+        random_postions = random_nr_gen.integers(0, counts, size=ranks.shape)
+        ranks = np.where(
+            ranks<counts, # is each pos within the valid section of order?
+            ranks,
+            random_postions
+        )
+
+        # Convert ranks to OG frame indices:
+        og_indices = np.take_along_axis(order,ranks,axis=1)
+        wav_obs_indices = np.arange(len(X))[:, None]
+        sampled_mfcc_frames = X[og_indices,wav_obs_indices]
+        return sampled_mfcc_frames
+
+    return None

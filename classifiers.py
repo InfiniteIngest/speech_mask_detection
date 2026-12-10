@@ -10,6 +10,9 @@ import torch
 from torch import nn
 from sklearn.model_selection import train_test_split
 from torch.utils.data import DataLoader, TensorDataset
+from sklearn.preprocessing import StandardScaler
+from sklearn.mixture import GaussianMixture
+from audio_processing import sample_mfcc_frames
 from experiment_facil import SEED, fit_model, metrics_for_classification, log_experiment
 
 
@@ -105,7 +108,22 @@ def gmm_models():
 # -----------------------------------------------------------------------------------------------------------------
 
 
+def model_params(model):
+    if isinstance(model, dict):
+        return model["params"]
+    return model.get_params()
+
+
 def train_model(estimator, X_train, y_train, scale):
+    if type(estimator) is dict:
+        if estimator["name"] == "cnn":
+            trained_cnn = fit_cnn(X_train, y_train, estimator["params"])
+            return trained_cnn
+
+        if estimator["name"] == "gmm":
+            trained_gmm = fit_gmm(X_train,y_train,estimator["params"])
+            return trained_gmm
+
     if type(X_train) is pd.DataFrame:
         trained_model = fit_model(estimator,X_train,y_train,scale=scale)
     else:
@@ -122,6 +140,15 @@ def sel_rows(X, ins):
 
 
 def pred_scores(model, X):
+    if type(model) is dict:
+        if model["name"] == "cnn":
+            cnn_scores = cnn_pred_scores(model,X)
+            return cnn_scores
+
+        if model["name"] == "gmm":
+            gmm_scores = gmm_pred_scores(model,X)
+            return gmm_scores
+
     if hasattr(model, "decision_function"):
         scores = model.decision_function(X) # For SVM.
     else:
@@ -131,10 +158,14 @@ def pred_scores(model, X):
 
 
 def predict_model(model, X, idx):
-    y_pred = pd.Series(np.asarray(model.predict(X)).ravel(),index=idx,name="label")
     scores = pd.Series(np.asarray(pred_scores(model, X)).ravel(),index=idx,name="score")
-    return y_pred.astype(int), scores
 
+    if type(model) is dict:
+        y_pred = (scores > 0).astype(int).rename("label") # cnn && 2-gmm => threshold=0.
+    else:
+        y_pred = pd.Series(np.asarray(model.predict(X)).ravel(), index=idx, name="label")
+
+    return y_pred.astype(int), scores
 
 # -----------------------------------------------------------------------------------------------------------------
 
@@ -154,7 +185,7 @@ def log_failed_eval(output, name, features, params, err):
 
 def eval_model(name, estimator, scale, X, labels, splits, features, config, output, split_strategy="stratified_3_fold"):
     start = perf_counter()
-    params = estimator.get_params()
+    params = model_params(estimator)
     full_config = config | {
         "model": name,
         "features": features,
@@ -194,7 +225,10 @@ def eval_model(name, estimator, scale, X, labels, splits, features, config, outp
             metrics = metrics_for_classification(y_valid, y_pred)
             fold_scores.append(metrics["accuracy"])
 
-            if hasattr(model, "best_epoch_"):
+            if type(model) is dict and model["name"] == "cnn":
+                fold_epochs.append(model["best_epoch"])
+                fold_history.append(model["history"])
+            elif hasattr(model, "best_epoch_"):
                 fold_epochs.append(model.best_epoch_)
                 fold_history.append(model.history_)
 
@@ -235,13 +269,18 @@ def eval_model(name, estimator, scale, X, labels, splits, features, config, outp
 # -----------------------------------------------------------------------------------------------------------------
 
 
-# Retrain the best model:
 def fit_best(run, feature_matrices, labels):
     config = run["config"]
-    estimator = clone(run["estimator"])
+    estimator = run["estimator"]
 
-    if "fold_epochs" in config:
-        estimator.set_params(epochs=max(1,int(np.median(config["fold_epochs"]))), early_stop=False) # Stop for CNN.
+    if type(estimator) is dict: # cnn && 2-gmm.
+        if "fold_epochs" in config:
+            params = estimator["params"] | {"epochs": max(1, int(np.median(config["fold_epochs"]))),"early_stop": False}
+            estimator = estimator | {"params": params}
+    else:
+        estimator = clone(estimator)
+        if "fold_epochs" in config:
+            estimator.set_params(epochs=max(1,int(np.median(config["fold_epochs"]))), early_stop=False)
 
     X = feature_matrices[config["features"]]
     scale = config["scale"]
@@ -415,3 +454,62 @@ def cnn_pred_scores(model, X):
 
 
 # -----------------------------------------------------------------------------------------------------------------
+
+
+# Fit 2-GMM:
+def fit_gmm(X, labels, params):
+    y = labels.to_numpy()
+
+    # Fit scaler w sampled train frames:
+    sampled_mfcc_frames = sample_mfcc_frames(X,params["n_frames"],params["seed"]).astype(np.float64) # 64-bit float for stats.
+    sampled_mfcc_frames_w_frame_dims = sampled_mfcc_frames.reshape(-1,X.shape[2])
+    scaler = StandardScaler().fit(sampled_mfcc_frames_w_frame_dims)
+
+    gmms = []
+
+    # 0 => 1st class GMM.
+    # 1 => 2nd class GMM.
+    for label in [0,1]:
+        wav_belongs_to_class = y == label
+        class_frames = sampled_mfcc_frames[wav_belongs_to_class].reshape(-1,X.shape[2])
+
+        # Construct GMM:
+        gmm = GaussianMixture(n_components=params["n_components"], covariance_type=params["covariance_type"], reg_covar=params["reg_covar"], max_iter=params["max_iter"], random_state=params["seed"])
+        fitted_gmm = gmm.fit(scaler.transform(class_frames)) # Standardizes class frames.
+        gmms.append(fitted_gmm)
+
+    # Estimate prior prob of each class with class props in the trai WAV obs:
+    label_occurrence_count = np.bincount(y,minlength=2)
+    log_priors = np.log(label_occurrence_count/len(y))
+
+    record = {
+        "name": "2_gmm",
+        "params": params.copy(),
+        "gmms": gmms,
+        "scaler": scaler,
+        "log_priors": log_priors
+    }
+    return record
+
+
+# 2-GMM prediction scores (logits):
+# Mean frame log-likelihood ratio && log prior ratio (one score per WAV).
+def gmm_pred_scores(model, X):
+    valid = np.isfinite(X).all(axis=2)  # Check all 20 MFCC coeffs are finite.
+    counts = valid.sum(axis=1) # Count valid frames per row.
+
+    if counts.all():
+        frames = model["scaler"].transform(X[valid].astype(np.float64)) # Use all valid frames.
+        gmm_0, gmm_1 = model["gmms"]
+        # log probability densities:
+        gmm_0_ss = gmm_0.score_samples(frames)
+        gmm_1_ss = gmm_1.score_samples(frames)
+        frame_scores = gmm_1_ss - gmm_0_ss # pos => class 1, neg => class 0.
+        wav_indices = np.nonzero(valid)[0]
+        sum_weights = np.bincount(wav_indices,weights=frame_scores ,minlength=len(X))
+        mean_scores = sum_weights / counts
+        log_priors = model["log_priors"]
+        gmm_scores = mean_scores + log_priors[1] - log_priors[0]
+        return gmm_scores
+
+    return None
