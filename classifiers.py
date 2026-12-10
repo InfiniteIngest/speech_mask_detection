@@ -8,6 +8,8 @@ from sklearn.base import clone
 from time import perf_counter
 import torch
 from torch import nn
+from sklearn.model_selection import train_test_split
+from torch.utils.data import DataLoader, TensorDataset
 from experiment_facil import SEED, fit_model, metrics_for_classification, log_experiment
 
 
@@ -283,7 +285,7 @@ def norma_cnn_ins(X, mean, std):
     return normalized_bands
 
 
-# Training/validation epoch:
+# Training/validation epoch for CNN:
 def cnn_epoch(nn, loader, loss_fn, device, optimizer=None): # When optimizer=None func does eval instead of training.
     training = optimizer is not None
     nn.train(training) # Switch train/eval mode.
@@ -302,10 +304,114 @@ def cnn_epoch(nn, loader, loss_fn, device, optimizer=None): # When optimizer=Non
             loss = loss_fn(logits, y)
 
             if training:
-                loss.backward()
-                optimizer.step()
+                loss.backward() # compute gradients.
+                optimizer.step() # use gradients to change params.
 
             loss_sum += loss.item() * len(y)
 
     mean_loss = loss_sum / len(loader.dataset)
     return mean_loss
+
+
+# Fit CNN:
+# data prep, early stopping, model init, optimization, checkpoint, return trained model.
+def fit_cnn(X,labels,params):
+    torch.manual_seed(params["seed"])
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    X = np.asarray(X, dtype=np.float32)
+    y = labels.to_numpy(dtype=np.float32)
+
+    # Internal valid subset(15%):
+    if params["early_stop"]:
+        X_train, X_valid, y_train, y_valid = train_test_split(X, y, test_size=0.15, stratify=y, random_state=SEED)
+    else:
+        X_train = X
+        y_train = y
+
+    mean = X_train.mean(axis=(0, 2), keepdims=True) # mean for each Mel freq band.
+    std = X_train.std(axis=(0, 2), keepdims=True).clip(min=1e-6) # std for each Mel freq band.
+
+    # Normalize CNN inputs (each Mel band):
+    train_data = TensorDataset(norma_cnn_ins(X_train, mean, std), torch.from_numpy(y_train))
+    # Batch loader for train:
+    train_loader = DataLoader(train_data, batch_size=params["batch_size"], shuffle=True)
+
+    # Construct internal valid subset only when early stop enabled:
+    if params["early_stop"]:
+        valid_data = TensorDataset(norma_cnn_ins(X_valid, mean, std), torch.from_numpy(y_valid))
+        valid_loader = DataLoader(valid_data, batch_size=params["batch_size"], shuffle=False) # nn not updated => no shuffle.
+
+    # Build CNN:
+    model = build_cnn(params["dropout"]).to(device)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=params["learning_rate"], weight_decay=params["weight_decay"])
+    loss_fn = nn.BCEWithLogitsLoss() # binary cross-entropy loss func w logits.
+
+    # Init best valid loss as +inf:
+    best_loss = np.inf
+    # Init best epoch:
+    best_epoch = 0
+    history = []
+
+    # Iter epochs:
+    for epoch in range(1, params["epochs"]+1):
+        # Training/validation epoch for CNN:
+        train_loss = cnn_epoch(model,train_loader, loss_fn,device, optimizer)
+        record = {"epoch": epoch, "train_loss": train_loss}
+
+        # Perform internal valid subset only when early stop enabled:
+        if params["early_stop"]:
+            valid_loss = cnn_epoch(model,valid_loader, loss_fn,device)
+            record["validation_loss"] = valid_loss
+
+            # Store min loss:
+            if valid_loss < best_loss:
+                best_loss = valid_loss
+                best_epoch = epoch
+                best_state = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()} # dict for nn params. for each tensor: disconnect from auto differentiation graph, move to cpu memory, create copy.
+
+        history.append(record)
+        print(record)
+
+        # Stop train if patience is reached:
+        n_epochs_since_last_improvement = epoch - best_epoch
+        if params["early_stop"] and n_epochs_since_last_improvement >= params["patience"]:
+            break
+
+    # Check if validation checkpoint was selected:
+    if params["early_stop"]:
+        if best_epoch == 0:
+            raise ValueError("CNN fail!")
+        else:
+            model.load_state_dict(best_state)  # Restore best params.
+    else:
+        best_epoch = params["epochs"] # Train when early stop disabled.
+
+    trained_classif = {
+        "name": "cnn",
+        "params": params.copy(),
+        "model": model.cpu().eval(), # Move trained cnn to cpu && switch eval mode on.
+        "mean": mean,
+        "std": std,
+        "best_epoch": best_epoch,
+        "history": history
+    }
+
+    return trained_classif
+
+
+# Gen CNN prediction scores (logits):
+def cnn_pred_scores(model, X):
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    # Batch loader:
+    cnn_inputs = norma_cnn_ins(X,model["mean"], model["std"]) # Normalize new obs w saved train stats.
+    loader = DataLoader(cnn_inputs, batch_size=model["params"]["batch_size"], shuffle=False) # preserve OG order => no shuffle.
+    cnn = model["model"].to(device).eval() # Move cnn to device && switch eval mode on.
+
+    with torch.no_grad():
+        scores = np.concatenate([cnn(batch.to(device)).ravel().cpu().numpy() for batch in loader]) # Move input batch to device, flatten, move scores back to cpu, conv tensor to np arr.
+    cnn.cpu() # Move CNN to cpu.
+
+    return scores
+
+
+# -----------------------------------------------------------------------------------------------------------------
