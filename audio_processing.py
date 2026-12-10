@@ -362,7 +362,5 @@ def sample_mfcc_frames(X,n_frames,seed):
         # Convert ranks to OG frame indices:
         og_indices = np.take_along_axis(order,ranks,axis=1)
         wav_obs_indices = np.arange(len(X))[:, None]
-        sampled_mfcc_frames = X[og_indices,wav_obs_indices]
+        sampled_mfcc_frames = X[wav_obs_indices,og_indices]
         return sampled_mfcc_frames
-
-    return None

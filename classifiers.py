@@ -120,7 +120,7 @@ def train_model(estimator, X_train, y_train, scale):
             trained_cnn = fit_cnn(X_train, y_train, estimator["params"])
             return trained_cnn
 
-        if estimator["name"] == "gmm":
+        if estimator["name"] == "2_gmm":
             trained_gmm = fit_gmm(X_train,y_train,estimator["params"])
             return trained_gmm
 
@@ -145,7 +145,7 @@ def pred_scores(model, X):
             cnn_scores = cnn_pred_scores(model,X)
             return cnn_scores
 
-        if model["name"] == "gmm":
+        if model["name"] == "2_gmm":
             gmm_scores = gmm_pred_scores(model,X)
             return gmm_scores
 
@@ -293,8 +293,8 @@ def fit_best(run, feature_matrices, labels):
 
 # Construct block of neural network layers:
 def block_of_nn(in_channels, out_channels):
-    convolution = nn.Conv3d(in_channels, out_channels, kernel_size=3, padding=1) # 3x3 neighborhood.
-    normalization = nn.BatchNorm3d(out_channels)
+    convolution = nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=1) # 3x3 neighborhood.
+    normalization = nn.BatchNorm2d(out_channels)
     activation = nn.ReLU() # rectified linear unit activation.
     pooling = nn.MaxPool2d(2)
 
@@ -406,7 +406,7 @@ def fit_cnn(X,labels,params):
             if valid_loss < best_loss:
                 best_loss = valid_loss
                 best_epoch = epoch
-                best_state = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()} # dict for nn params. for each tensor: disconnect from auto differentiation graph, move to cpu memory, create copy.
+                best_state = {name: value.detach().cpu().clone() for name, value in model.state_dict().items()} # dict for nn params&buffers. for each tensor: disconnect from auto differentiation graph, move to cpu memory, create copy.
 
         history.append(record)
         print(record)
@@ -492,7 +492,7 @@ def fit_gmm(X, labels, params):
     return record
 
 
-# 2-GMM prediction scores (logits):
+# 2-GMM prediction scores:
 # Mean frame log-likelihood ratio && log prior ratio (one score per WAV).
 def gmm_pred_scores(model, X):
     valid = np.isfinite(X).all(axis=2)  # Check all 20 MFCC coeffs are finite.
@@ -511,5 +511,3 @@ def gmm_pred_scores(model, X):
         log_priors = model["log_priors"]
         gmm_scores = mean_scores + log_priors[1] - log_priors[0]
         return gmm_scores
-
-    return None
