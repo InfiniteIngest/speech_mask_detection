@@ -1,5 +1,0 @@
-{
-  "feature_version": "MFCC20-Mel64-V1",
-  "preprocess_version": "RMS40",
-  "apply_rms_filter": true
-}

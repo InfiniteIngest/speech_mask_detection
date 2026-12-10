@@ -516,7 +516,7 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser()
 
         parser.add_argument("data", type=Path)
-        artifacts_dir = Path(__file__).resolve().parent / "artifacts"
+        artifacts_dir = Path(__file__).resolve().parent / "artifacts" / "experiment_1"
         parser.add_argument("--output", type=Path, default=artifacts_dir)
         parser.add_argument("--models",nargs="+",choices=["knn", "linear_svm", "rbf_svm", "catboost"],default=["knn", "linear_svm", "rbf_svm", "catboost"])
         parser.add_argument("--no-rms-filter", action="store_true")
