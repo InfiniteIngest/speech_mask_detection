@@ -1,0 +1,64 @@
+1. Increase resolution:
+BANDS = (
+    0, 500, 1000, 1500, 2000, 2500,
+    3000, 3500, 4000, 4500, 5000,
+    5500, 6000, 7000, 8000
+)
+
+2. Add ratios of integrated spectral energies, not just averages of frame-level ratios
+
+3. Try other n_mfcc.
+
+4. Run the unfiltered experiment immediately
+python run_experiment_1.py data \
+    --models rbf_svm catboost \
+    --no-rms-filter \
+    --output artifacts/exp_no_rms
+
+python run_experiment_2.py data \
+    --models 2_gmm \
+    --no-rms-filter \
+    --output artifacts/gmm_no_rms
+
+5. Your most discriminative frames may not be your loudest frames
+
+6. Solve the small mathematical inconsistency in the RMS calculation
+
+7. Current summarization loses temporal information
+
+8. Add MFCC deltas and delta-deltas
+
+9. Add more intelligent distribution statistics
+
+10. Try 128 Mel bands
+
+11. Improve my existing CNN => pooling = nn.AdaptiveAvgPool2d((4, 1)) OR pooling = nn.AdaptiveAvgPool2d((8, 1)) then linear = nn.Linear(128*8, 1) && Try another seed for cnn while running (I already have the implementation to do this).
+
+12. Don't select ensemble members solely by individual accuracy => I can perform an initial cross-experiment ensemble analysis without retraining any classifiers => Call it experiment 3.
+
+13. Cross-experiment ensembles - Joint weighted ensemble between SVM & CatBoost (best 2 of experiment 1) and CNN & 2-GMM (2 of experiment 2) => Call it experiment 4.
+
+14. The equal-weight ensemble is unnecessarily restrictive
+
+15. Logarithmic normalization deserves an experiment => # TODO: Try ref=np.max (max power in curr WAV)
+
+16. Easy CatBoost improvements
+
+17. SVM search could be refined
+
+18. GMM averages all frame evidence equally
+
+19. I extract potentially useful statistics but never give them to the classifiers
+
+=>
+
+TO DO OVERALL:
+    1. Improve the actual acoustic information received by the classifiers. Increase frequency-band resolution and add integrated high-frequency energy ratios, spectral slopes and normalized linear-frequency spectral statistics.
+
+    2. Stop treating RMS filtering as a binary design decision. Compare filtered and unfiltered representations, but also extract complementary information from different energy regimes.
+
+    3. Construct a joint ensemble across both experiments. In particular, investigate whether the CNN provides complementary information to CatBoost and the RBF SVM.
+
+    4. Preserve more of the CNN's frequency resolution. Changing the final adaptive pooling from four frequency positions to eight is an exceptionally inexpensive experiment.
+
+    5. Optimize the existing models rather than adding new ones. Correct your almost-redundant SVM gamma grid, independently select CatBoost's features, test higher fixed iteration counts, and optimize ensemble weights.
