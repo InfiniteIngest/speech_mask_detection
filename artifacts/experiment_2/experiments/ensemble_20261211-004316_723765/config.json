@@ -1,0 +1,21 @@
+{
+  "feature_version": "MFCC20-Mel64-V1",
+  "preprocess_version": "RMS40",
+  "apply_rms_filter": true,
+  "label_hash": "8a587ad7ade727acf570158d6e2f5fbec25d4d48e3927781f48e7997f03be2dd",
+  "model": "ensemble",
+  "features": "mixed",
+  "split_strategy": "official_validation",
+  "params": {
+    "members": [
+      "cnn",
+      "2_gmm"
+    ],
+    "weights": [
+      0.5,
+      0.5
+    ]
+  },
+  "time_seconds": 0.0,
+  "seed": 2026
+}

@@ -1,0 +1,60 @@
+[
+  {
+    "file": "submission_1.csv",
+    "model": "ensemble",
+    "validation_run": "ensemble_20261211-004316_723765",
+    "validation_metrics": {
+      "accuracy": 0.787,
+      "precision_0": 0.8820058997050148,
+      "precision_1": 0.7382753403933434,
+      "recall_0": 0.6334745762711864,
+      "recall_1": 0.9242424242424242,
+      "f1_score_0": 0.7373612823674476,
+      "f1_score_1": 0.8208578637510513,
+      "mean_f1_score": 0.7791095730592494,
+      "n_obs_0": 472.0,
+      "n_obs_1": 528.0,
+      "confusion_matrix": [
+        [
+          299,
+          173
+        ],
+        [
+          40,
+          488
+        ]
+      ]
+    },
+    "refit_train_and_validation": true,
+    "training_samples": 9000
+  },
+  {
+    "file": "submission_2.csv",
+    "model": "cnn",
+    "validation_run": "cnn_20261211-004301_887974",
+    "validation_metrics": {
+      "accuracy": 0.785,
+      "precision_0": 0.9028213166144201,
+      "precision_1": 0.7298091042584435,
+      "recall_0": 0.6101694915254238,
+      "recall_1": 0.9412878787878788,
+      "f1_score_0": 0.7281921618204804,
+      "f1_score_1": 0.8221670802315963,
+      "mean_f1_score": 0.7751796210260384,
+      "n_obs_0": 472.0,
+      "n_obs_1": 528.0,
+      "confusion_matrix": [
+        [
+          288,
+          184
+        ],
+        [
+          31,
+          497
+        ]
+      ]
+    },
+    "refit_train_and_validation": true,
+    "training_samples": 9000
+  }
+]

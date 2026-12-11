@@ -1,0 +1,16 @@
+{
+  "models": [
+    "cnn",
+    "2_gmm"
+  ],
+  "training_oof": {
+    "disagreement": 0.293875,
+    "both_correct": 0.6015,
+    "at_least_one_correct": 0.895375
+  },
+  "official_validation": {
+    "disagreement": 0.322,
+    "both_correct": 0.582,
+    "at_least_one_correct": 0.904
+  }
+}

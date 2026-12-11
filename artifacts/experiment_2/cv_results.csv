@@ -1,0 +1,6 @@
+run_id,model,features,params,cv_mean,cv_std
+cnn_20261211-002051_267028,cnn,log_mel,"{""learning_rate"": 0.0003, ""weight_decay"": 0.0001, ""dropout"": 0.25, ""batch_size"": 64, ""epochs"": 30, ""patience"": 5, ""early_stop"": true, ""seed"": 2026}",0.7941233527354467,0.013631950064280935
+cnn_20261210-234044_791369,cnn,log_mel,"{""learning_rate"": 0.001, ""weight_decay"": 0.0001, ""dropout"": 0.25, ""batch_size"": 64, ""epochs"": 30, ""patience"": 5, ""early_stop"": true, ""seed"": 2026}",0.7812475709853598,0.016964736196035494
+2_gmm_20261211-002147_243784,2_gmm,mfcc_frames,"{""n_components"": 32, ""covariance_type"": ""diag"", ""reg_covar"": 1e-05, ""max_iter"": 100, ""n_frames"": 32, ""seed"": 2026}",0.7027495062742064,0.005506204935745185
+2_gmm_20261211-002115_657146,2_gmm,mfcc_frames,"{""n_components"": 16, ""covariance_type"": ""diag"", ""reg_covar"": 1e-05, ""max_iter"": 100, ""n_frames"": 32, ""seed"": 2026}",0.6863752871101165,0.01432822739468373
+2_gmm_20261211-002103_452594,2_gmm,mfcc_frames,"{""n_components"": 8, ""covariance_type"": ""diag"", ""reg_covar"": 1e-05, ""max_iter"": 100, ""n_frames"": 32, ""seed"": 2026}",0.659497832838412,0.012565138720273036

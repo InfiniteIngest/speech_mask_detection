@@ -1,3 +1,5 @@
 .venv/
 .idea/
 __pycache__/
+# Generated feature caches
+artifacts/**/cache/

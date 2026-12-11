@@ -1,0 +1,25 @@
+{
+  "feature_version": "MFCC20-Mel64-V1",
+  "preprocess_version": "RMS40",
+  "apply_rms_filter": true,
+  "label_hash": "684957c014a501285060813223284bfa8b0944d91e936749c69a3d473fb11ab7",
+  "model": "2_gmm",
+  "features": "mfcc_frames",
+  "scale": false,
+  "params": {
+    "n_components": 32,
+    "covariance_type": "diag",
+    "reg_covar": 1e-05,
+    "max_iter": 100,
+    "n_frames": 32,
+    "seed": 2026
+  },
+  "split_strategy": "stratified_3_fold",
+  "seed": 2026,
+  "fold_scores": [
+    0.7105361829771278,
+    0.6989126359205099,
+    0.6987996999249813
+  ],
+  "time_seconds": 31.552445500012254
+}
