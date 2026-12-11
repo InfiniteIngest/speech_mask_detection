@@ -33,8 +33,8 @@ def basic_models():
     models.append(("linear_svm",linear_svm,True))
 
     # RBF SVM:
-    C_vals = [0.1, 1, 10]
-    gamma_vals = ['scale',0.01]
+    C_vals = [1, 3, 10, 30]
+    gamma_vals = ['scale', 0.0003, 0.003, 0.01]
 
     for C in C_vals:
         for gamma in gamma_vals:
@@ -48,38 +48,58 @@ def basic_models():
 def catboost_models():
     models = []
 
-    learning_rates = [0.03, 0.08]
-    depths = [4, 6]
+    # (iterations, learning rate, depth)
+    configs = [
+        (400, 0.03, 4),
+        (400, 0.03, 6),
+        (400, 0.08, 4),
+        (400, 0.08, 6),
+        (800, 0.05, 6),
+        (1200, 0.03, 6),
+        (1000, 0.05, 8),
+        (1500, 0.02, 5)
+    ]
 
-    for learning_rate in learning_rates:
-        for depth in depths:
-            catboost = CatBoostClassifier(iterations=400,loss_function="Logloss",eval_metric="Accuracy",
-                                          learning_rate=learning_rate,depth=depth,random_state=SEED,verbose=False,
-                                          allow_writing_files=False,thread_count=3)
-            models.append(("catboost",catboost,False))
+    for iterations, learning_rate, depth in configs:
+
+        catboost = CatBoostClassifier(
+            iterations=iterations,
+            loss_function="Logloss",
+            eval_metric="Accuracy",
+            learning_rate=learning_rate,
+            depth=depth,
+            random_state=SEED,
+            verbose=False,
+            allow_writing_files=False,
+            thread_count=3
+        )
+
+        models.append(("catboost",catboost,False))
 
     return models
 
 
-# CNN:
-def cnn_models(seed=SEED):
+# CNN w frequency pooling config:
+def cnn_models(seed=SEED,pool_freqs=(4,8)):
     models = []
     learning_rates = [1e-3, 3e-4]
 
-    for learning_rate in learning_rates:
-        params = {
-            "learning_rate": learning_rate,
-            "weight_decay": 1e-4, # AdamW.
-            "dropout": 0.25,
-            "batch_size": 64,
-            "epochs": 30,
-            "patience": 5,
-            "early_stop": True,
-            "seed": seed
-        }
+    for pool_freq in pool_freqs:
+        for learning_rate in learning_rates:
+            params = {
+                "learning_rate": learning_rate,
+                "weight_decay": 1e-4, # AdamW.
+                "dropout": 0.25,
+                "batch_size": 64,
+                "epochs": 30,
+                "patience": 5,
+                "early_stop": True,
+                "seed": seed,
+                "pool_freq": pool_freq
+            }
 
-        cnn = ("cnn",{"name":"cnn", "params":params},False)
-        models.append(cnn)
+            cnn = ("cnn",{"name":"cnn", "params":params},False)
+            models.append(cnn)
 
     return models
 
@@ -99,8 +119,10 @@ def gmm_models():
             "seed": SEED
         }
 
-        gmm = ("2_gmm",{"name":"2_gmm","params":params},False)
-        models.append(gmm)
+        # Compare OG frame log-likelihood mean ratios to mean 10% trimmed:
+        for trim in (0.0, 0.1):
+            gmm = ("2_gmm", {"name": "2_gmm", "params": params | {"trim": trim}}, False)
+            models.append(gmm)
 
     return models
 
@@ -303,15 +325,17 @@ def block_of_nn(in_channels, out_channels):
 
 
 # Build CNN:
-def build_cnn(dropout):
+# pool_freq=4 => 128*4=512 input feats.
+# pool_freq=8 => 128*8=1024 input feats. ...
+def build_cnn(dropout,pool_freq=4):
     block_1 = block_of_nn(1, 32) # In: log-Mel spectrogram. Out: 32 feature maps.
     block_2 = block_of_nn(32, 64) # In: 32 feature maps. Out: 64 new feature maps.
     block_3 = block_of_nn(64, 128) # Expand the nr of feature maps to 128.
 
-    pooling = nn.AdaptiveAvgPool2d((4, 1)) # 4x1 output.
+    pooling = nn.AdaptiveAvgPool2d((pool_freq, 1)) # Default: 4x1 output.
     flat = nn.Flatten()
     drop = nn.Dropout(dropout)
-    linear = nn.Linear(128*4, 1)
+    linear = nn.Linear(128*pool_freq, 1)
 
     cnn_build = nn.Sequential(block_1, block_2, block_3, pooling, flat, drop, linear)
     return cnn_build
@@ -381,7 +405,7 @@ def fit_cnn(X,labels,params):
         valid_loader = DataLoader(valid_data, batch_size=params["batch_size"], shuffle=False) # nn not updated => no shuffle.
 
     # Build CNN:
-    model = build_cnn(params["dropout"]).to(device)
+    model = build_cnn(params["dropout"],params.get("pool_freq",4)).to(device)
     optimizer = torch.optim.AdamW(model.parameters(), lr=params["learning_rate"], weight_decay=params["weight_decay"])
     loss_fn = nn.BCEWithLogitsLoss() # binary cross-entropy loss func w logits.
 
@@ -495,7 +519,7 @@ def fit_gmm(X, labels, params):
 # 2-GMM prediction scores:
 # Mean frame log-likelihood ratio && log prior ratio (one score per WAV).
 def gmm_pred_scores(model, X):
-    valid = np.isfinite(X).all(axis=2)  # Check all 20 MFCC coeffs are finite.
+    valid = np.isfinite(X).all(axis=2)  # Check all MFCC coeffs are finite.
     counts = valid.sum(axis=1) # Count valid frames per row.
 
     if counts.all():
@@ -507,7 +531,17 @@ def gmm_pred_scores(model, X):
         frame_scores = gmm_1_ss - gmm_0_ss # pos => class 1, neg => class 0.
         wav_indices = np.nonzero(valid)[0]
         sum_weights = np.bincount(wav_indices,weights=frame_scores ,minlength=len(X))
-        mean_scores = sum_weights / counts
+        mean_scores = sum_weights / counts # legacy src.
+
+        trim = model["params"].get("trim", 0.0)
+        if trim:
+            # Trim each WAV:
+            wav_scores = np.split(frame_scores, np.cumsum(counts)[:-1])
+            for i, scores in enumerate(wav_scores):
+                n_trim = int(len(scores) * trim)
+                if n_trim:
+                    mean_scores[i] = np.sort(scores)[n_trim:-n_trim].mean()
+
         log_priors = model["log_priors"]
         gmm_scores = mean_scores + log_priors[1] - log_priors[0]
         return gmm_scores
