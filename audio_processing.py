@@ -52,7 +52,7 @@ def mono_and_optionally_resample_audio(y, sr, target_sr=None):
 # 97    12000
 
 
-def frequency_analysis(y, sr):
+def frequency_analysis(y, sr, legacy=False):
     # 25ms window; 10ms hop window; smallest power of 2 greater than or equal to the window length FFT
     # (check audio_audit.py for more details)
     window = round(sr * 0.025)
@@ -71,7 +71,10 @@ def frequency_analysis(y, sr):
     power_spectrogram = magnitude_spectrogram ** 2
 
     # Frame RMS(Root Mean Square) => measure amplitude (signal strength) in short windows => detect silence+low energy.
-    rms = librosa.feature.rms(y=y, frame_length=n_fft, hop_length=window_hop, center=False)[0]
+    if legacy:  # Reprod OG RMS:
+        rms = librosa.feature.rms(y=y, frame_length=n_fft, hop_length=window_hop, center=False)[0]
+    else:
+        rms = librosa.feature.rms(S=magnitude_spectrogram, frame_length=n_fft)[0] # Hann window
 
     # FFT freqs => map freq slots to physical freqs:
     #   - The power spectrogram contains freq slots indexed by ints.
@@ -118,7 +121,7 @@ def keep_frames(rms, apply_rms_filter):
 # Nyquist frequency = sr/2 = 8000 Hz (Nyquist–Shannon sampling th).
 # Each FFT slot corresponds to a k*31.25 Hz where k in {0, 1, ... 256} (=> 0-8000 Hz).
 
-BANDS = (0, 1000, 2000, 4000, 6000, 8000) # 5 non-overlapping freq bands.
+LEGACY_BANDS = (0, 1000, 2000, 4000, 6000, 8000) # 5 non-overlapping freq bands.
 
 # B0: [0, 1000) => slots 0-31
 # B1: [1000, 2000) => slots 32-63
@@ -126,14 +129,21 @@ BANDS = (0, 1000, 2000, 4000, 6000, 8000) # 5 non-overlapping freq bands.
 # B3: [4000, 6000) => slots 128-191
 # B4: [6000, 8000] => slots 192-256
 
+BANDS = (0, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 5500, 6000, 7000, 8000) # 14 non-overlapping freq bands.
+LINEAR_BANDS = tuple(range(0,8001,250)) # Normalized linear-freq representation => 32 equally spaced freq bands.
+N_MFCC = 32
+N_MELS = 128
+MEL_REF = "absolute"
+N_STATS = 8
 
-def extract_band_energy(power_spectrogram, fft_frequencies):
-    # Sum energy in 5 non-overlapping freq bands (last band includes Nyquist frequency = sr/2):
+
+def extract_band_energy(power_spectrogram, fft_frequencies, bands=BANDS):
+    # Sum energy in non-overlapping freq bands (last band includes Nyquist frequency = sr/2):
 
     # np.digitize() => identify the interval to which each freq belongs.
     # np.clip() bc I want 8000 Hz to still be in B4.
-    band_index = np.clip(np.digitize(fft_frequencies, bins=BANDS) - 1, 0, len(BANDS) - 2)
-    band_matrix = np.arange(len(BANDS) - 1)[:, None] == band_index
+    band_index = np.clip(np.digitize(fft_frequencies, bins=bands) - 1, 0, len(bands) - 2)
+    band_matrix = np.arange(len(bands) - 1)[:, None] == band_index
 
     energy = band_matrix @ power_spectrogram  # Matrix multiplication with the power spectrogram.
     return energy
@@ -142,42 +152,178 @@ def extract_band_energy(power_spectrogram, fft_frequencies):
 def extract_band_ratios(energy):
     eps = 1e-12 # 10^(-12) to prevent div by 0
 
-    # Energy ratios relative to first freq band (=> B1/B0, B2/B0, B3/B0, B4/B0)
+    # Energy ratios relative to first freq band (=> B1/B0, B2/B0, B3/B0, B4/B0, ...)
     ratios = 10 * np.log10((energy[1:] + eps) / (energy[:1] + eps))
     return ratios
 
 
-def extract_mel_features(power_spectrogram, sr, n_fft):
+def extract_mel_features(power_spectrogram, sr, n_fft, n_mels=N_MELS, mel_ref=MEL_REF):
     # Mel spectrogram (64 mel freq bands):
-    mel = librosa.feature.melspectrogram(S=power_spectrogram, sr=sr, n_fft=n_fft, n_mels=64, fmax=sr / 2)
-    # log-Mel spectrogram:
-    log_mel = librosa.power_to_db(mel, ref=1.0, top_db=None)
+    mel = librosa.feature.melspectrogram(S=power_spectrogram, sr=sr, n_fft=n_fft, n_mels=n_mels, fmax=sr / 2)
+
+    # log-Mel spectrogram(opt relative to max pwr in curr WAV):
+    if mel_ref == "max":
+        ref = np.max
+    else:
+        ref = 1.0
+
+    log_mel = librosa.power_to_db(mel, ref=ref, top_db=None)
     return mel, log_mel
 
 
-def summarize(values):
-    # Mean, std dev, 10th & 90th percentiles.
-    return np.column_stack((
+def summarize(values, legacy=False):
+    # OG impl: Mean, std dev, 10th & 90th percentiles.
+    if legacy:
+        percentiles = np.percentile(values,[10,90],axis=1)
+    else:
+        percentiles = np.percentile(values, [10, 90, 25, 50, 75], axis=1)
+
+    stats = (
         values.mean(axis=1),
         values.std(axis=1),
-        np.percentile(values, [10, 90], axis=1).T
-    )).ravel()
+        percentiles.T
+    )
+
+    if not legacy:
+        stats += (percentiles[4] - percentiles[2],)  # IQR=Q75-Q25.
+
+    return np.column_stack(stats).ravel()
 
 
-def extract_features(y, sr=16000, apply_rms_filter=True):
-    n_fft, magnitude_spectrogram, power_spectrogram, rms, fft_frequencies = frequency_analysis(y, sr)
+# Gain-invariant spectral descriptors:
+def relative_power_db(power, axis=0):
+    # Floor relative to total power(not abs recording amp anymore)
+    total = power.sum(axis=axis, keepdims=True)
+    relative = np.divide(power, total, out=np.zeros_like(power), where=total > 0) # zeros where div by 0.
+
+    # Normalize power relative to total power before converting to dB:
+    normalized = 10 * np.log10(np.maximum(relative, 1e-12))
+    return normalized
+
+
+# Integrated spectral energy ratios:
+# previously: individual frame-lvl ratios.
+# now: individual frame-lvl ratios + ratios of accumulated spectral energies.
+def integrated_spectral_feats(power,freqs):
+    # Ratio of summed energies:
+    # power = (freqs, nr of time frames) = (F,T).
+    spectrum = power.sum(axis=1) # (F,T) => (F,).
+    energy = extract_band_energy(power,freqs).sum(axis=1) # (F,T) => (B,T) => (B,).
+    relative = relative_power_db(energy) # (B,) => relative dB
+    ratios = relative[1:] - relative[0]
+
+    # Broad-band and high-frequency ratios:
+    broad = extract_band_energy(power,freqs,bands=LEGACY_BANDS).sum(axis=1) # set of freq intervals == LEGACY_BANDS.
+
+    first_two_summed = broad[:2].sum()
+    others_summed_0 = broad[2:].sum()
+    low_band_and_high_band_energy_0 = np.array([first_two_summed, others_summed_0])
+    broad_ratios = relative_power_db(low_band_and_high_band_energy_0)[1]
+
+    first_three_summed = broad[:3].sum()
+    others_summed_1 = broad[3:].sum()
+    low_band_and_high_band_energy_1 = np.array([first_three_summed, others_summed_1])
+    high_ratio = relative_power_db(low_band_and_high_band_energy_1)[1]
+
+    broad_db = relative_power_db(broad)
+    high_ratios = np.array([broad_ratios, high_ratio, broad_db[3] - broad_db[2], broad_db[4] - broad_db[3]])
+
+    # Spectral slopes(dB/kHz) (=rate at which spectral power changes as frequency increases):
+    # Linear FFT bins of equal width.
+    spectrum_db = relative_power_db(spectrum)
+    slopes = []
+    freq_intervals = [(1000,4000),(4000,8000)]
+
+    for low,high in freq_intervals:
+        keep = (freqs >= low) & (freqs <= high) # bools => which FFT bins belong to curr freq interval.
+        x = freqs[keep] / 1000 # Only keep relevant freqs.
+        corr_pwr = spectrum_db[keep]
+        first_deg_poly = np.polyfit(x, corr_pwr, 1)
+        slopes.append(first_deg_poly[0])
+
+    features = np.concatenate((ratios, high_ratios, slopes))
+    return features
+
+
+# Separate frames based on acoustics:
+def cond_spectral_features(power, freqs, rms, ratios, keep):
+    # Rank by energy => quiet/medium/loud (keep OG order of frames everywhere else).
+    order = np.argsort(rms,kind='stable') # indices sort by RMS.
+    n_frames = len(order)
+    quarter = max(1, n_frames // 4)
+
+    # quiet => bottom 25% RMS
+    # medium => middle 50% RMS
+    # loud => top 25% RMS
+    groups = [order[:quarter], order[quarter:-quarter], order[-quarter:]]
+
+    # Exclude silence even when RMS filter off:
+    active = np.flatnonzero(keep & keep_frames(rms, True)) # not silent frames
+    # Prop high freq energy per frame:
+    total = power.sum(axis=0)
+    high = power[freqs >= 4000].sum(axis=0)
+    high_prop = np.divide(high, total, out=np.zeros_like(high), where=total > 0)
+    n_active_frames = len(active)
+    n_high = max(1, n_active_frames // 4)
+
+    active_high_prop = high_prop[active]
+    high_prop_order = np.argsort(active_high_prop, kind="stable")
+    top_high_indices = high_prop_order[-n_high:]
+    high_freq_frames = active[top_high_indices]
+    groups.append(high_freq_frames)
+
+    summaries = []
+    for group in groups:
+        if not len(group):
+            group = order # For pty groups.
+
+        mean_frame_spectral_ratios = ratios[:, group].mean(axis=1) # (R,G) => (R,)
+        selected_integrated_spectral_features = integrated_spectral_feats(power[:, group], freqs)
+        summaries.extend((mean_frame_spectral_ratios, selected_integrated_spectral_features))
+
+    summary = np.concatenate(summaries)
+    return summary
+
+
+# Waveform stats:
+def wave_stats(y, rms, sr):
+    eps = 1e-12
+    rms_db = 20 * np.log10(np.maximum(rms, eps))
+    peak_amp = np.max(np.abs(y))
+    squared_amps = y ** 2
+    mean_squared_amp = np.mean(squared_amps)
+    rms_amp = np.sqrt(mean_squared_amp)
+    global_rms_db = 20 * np.log10(np.maximum(rms_amp, eps))
+    rms_std = rms.std()
+    rms_median = rms.median()
+    p_range_db = np.percentile(rms_db,90)-np.percentile(rms_db,10)
+    crest_factor = peak_amp/max(rms_amp,eps)
+    rejection_prop = 1 - rms_filter(rms).mean()
+    mean_zcr = librosa.feature.zero_crossing_rate(y,frame_length=round(sr*0.025),hop_length=round(sr*0.01),center=False).mean() # amplitude goes to 0.
+
+    stats = np.array([global_rms_db,rms_std,rms_median,p_range_db,crest_factor,rejection_prop,mean_zcr])
+    return stats
+
+
+def extract_features(y, sr=16000, apply_rms_filter=True, n_mfcc=N_MFCC, n_mels=N_MELS, mel_ref=MEL_REF, legacy=False):
+    if legacy:
+        n_mfcc = 20
+        n_mels = 64
+        mel_ref = "absolute"
+
+    n_fft, magnitude_spectrogram, power_spectrogram, rms, fft_frequencies = frequency_analysis(y, sr, legacy=legacy)
     keep = keep_frames(rms=rms, apply_rms_filter=apply_rms_filter)
 
     # Extract Mel spectrogram && log-Mel spectrogram:
-    mel, log_mel = extract_mel_features(power_spectrogram, sr, n_fft)
-
-    # MFCC (20 coefs; 20 is librosa default):
-    mfcc = librosa.feature.mfcc(S=log_mel, sr=sr, n_mfcc=20)
-    # TODO: Try other n_mfcc.
-
+    mel, log_mel = extract_mel_features(power_spectrogram, sr, n_fft, n_mels, mel_ref)
+    # Extract MFCC features:
+    mfcc = librosa.feature.mfcc(S=log_mel, sr=sr, n_mfcc=n_mfcc)
     # Extract band energy:
-    energy = extract_band_energy(power_spectrogram, fft_frequencies)
-
+    if legacy:
+        bands = LEGACY_BANDS
+    else:
+        bands = BANDS
+    energy = extract_band_energy(power_spectrogram, fft_frequencies,bands=bands)
     # Extract band ratios:
     ratios = extract_band_ratios(energy)
 
@@ -190,11 +336,49 @@ def extract_features(y, sr=16000, apply_rms_filter=True):
     ))
 
     # Summary:
-    mfcc_summary = summarize(mfcc[:, keep])
+    mfcc_summary = summarize(mfcc[:, keep], legacy=legacy)
+
+    if not legacy:
+        # Compute deltas before apply RMS filter:
+        n_frames = mfcc.shape[1]
+        if n_frames % 2 != 0: # librosa reqs odd window width >= 3 && < 9.
+            odd_width = n_frames
+        else:
+            odd_width = n_frames - 1
+
+        window_width = min(9, odd_width)
+        if window_width >= 3:
+            delta = librosa.feature.delta(mfcc, width=window_width)
+            delta2 = librosa.feature.delta(mfcc, width=window_width, order=2)
+        else:
+            delta = delta2 = np.zeros_like(mfcc)
+
+        mfcc_summary = np.concatenate((
+            mfcc_summary,
+            summarize(delta[:, keep]),
+            summarize(delta2[:, keep])
+        ))
+
+        additional_descriptors = np.vstack((
+            additional_descriptors,
+            librosa.feature.spectral_bandwidth(S=magnitude_spectrogram, freq=fft_frequencies),
+            librosa.feature.spectral_rolloff(S=magnitude_spectrogram, freq=fft_frequencies, roll_percent=0.95)
+        ))
 
     # Extended summary:
-    additional_descriptors_summary = summarize(additional_descriptors[:, keep])
+    additional_descriptors_summary = summarize(additional_descriptors[:, keep],legacy=legacy)
     extended_summary = np.concatenate((mfcc_summary, additional_descriptors_summary))
+
+    if not legacy:
+        linear_energy = extract_band_energy(power_spectrogram, fft_frequencies, LINEAR_BANDS)
+        linear_db = relative_power_db(linear_energy)
+        integrated = integrated_spectral_feats(power_spectrogram[:, keep], fft_frequencies)
+        conditioned = cond_spectral_features(power_spectrogram, fft_frequencies, rms, ratios, keep)
+
+        extended_summary = np.concatenate((
+            extended_summary, integrated, summarize(linear_db[:, keep]),
+            conditioned, wave_stats(y, rms, sr)
+        ))
 
     extracted_features = {
         "mfcc_summary": mfcc_summary,
@@ -208,19 +392,19 @@ def extract_features(y, sr=16000, apply_rms_filter=True):
     return extracted_features
 
 
-def extract_features_from_file(path, apply_rms_filter=True):
+def extract_features_from_file(path, apply_rms_filter=True, **feature_kwargs):
     y, sr = read_audio(path)
     y, sr = mono_and_optionally_resample_audio(y, sr)
-    return extract_features(y, sr, apply_rms_filter=apply_rms_filter)
+    extracted_features = extract_features(y, sr, apply_rms_filter=apply_rms_filter, **feature_kwargs)
+    return extracted_features
 
 
-def create_feature_matrix(metadata, ftype="extended_summary", apply_rms_filter=True):
-    matrix = np.stack([extract_features_from_file(path, apply_rms_filter=apply_rms_filter)[ftype] for path in metadata.path])
+def create_feature_matrix(metadata, ftype="extended_summary", apply_rms_filter=True, **feature_kwargs):
+    matrix = np.stack([extract_features_from_file(path, apply_rms_filter=apply_rms_filter, **feature_kwargs)[ftype] for path in metadata.path])
     df = pd.DataFrame(matrix, index=metadata.name)
     return df
 
 
-# TODO: Try ref=np.max (max power in curr WAV)
 def conv_power_to_db(power, ref=1.0):
     return librosa.power_to_db(power, ref=ref, top_db=None)
 
@@ -242,22 +426,94 @@ def frame_times(power_spectrogram, sr, n_fft):
 
 
 # Configuration:
-FEATURE_V = "MFCC20-Mel64-V1"
-PREPROCESSING_V = "RMS40" # relative -40 dB RMS threshold
+FEATURE_V = "Spectral-V2"
+PREPROCESSING_V = "STFT-RMS40" # relative -40 dB RMS threshold for windowed frames.
 
 
-def load_features(data_dir, output, apply_rms_filter=True, split="train", include_frames=False):
+def feature_config(n_mfcc=N_MFCC, n_mels=N_MELS, mel_ref=MEL_REF, legacy=False):
+    if legacy:
+        return {
+            "feature_version":"MFCC20-Mel64-V1",
+            "preprocess_version":"RMS40",
+            "n_mfcc":20,
+            "n_mels":64,
+            "mel_ref":"absolute",
+            "legacy":True
+        }
+
+    return {
+        "feature_version":f"{FEATURE_V}-MFCC{n_mfcc}-Mel{n_mels}-{mel_ref}",
+        "preprocess_version":PREPROCESSING_V,
+        "n_mfcc":n_mfcc,
+        "n_mels":n_mels,
+        "mel_ref":mel_ref,
+        "legacy":False
+    }
+
+
+# Recover feat extract from saved experiments:
+def feature_settings(config):
+    # Det if legacy code or not:
+    feature_version = config.get("feature_version")
+    legacy = config.get("legacy", feature_version == "MFCC20-Mel64-V1")
+
+    # Default params:
+    if legacy:
+        default_n_mfcc = 20
+        default_n_mels = 64
+    else:
+        default_n_mfcc = N_MFCC
+        default_n_mels = N_MELS
+
+    # Recover params:
+    n_mfcc = config.get("n_mfcc", default_n_mfcc)
+    n_mels = config.get("n_mels", default_n_mels)
+    mel_ref = config.get("mel_ref", MEL_REF)
+    settings = {
+        "n_mfcc": n_mfcc,
+        "n_mels": n_mels,
+        "mel_ref": mel_ref,
+        "legacy": legacy
+    }
+
+    # Gen config based on recovered settings:
+    expected_config = feature_config(**settings)
+    # Valid feature extraction && preprocess compatibility:
+    for key in ("feature_version", "preprocess_version"):
+        saved_version = config.get(key)
+        expected_version = expected_config[key]
+        require(saved_version == expected_version,f"Incompatibility between {key} & {saved_version}!")
+
+    return settings
+
+
+# CL args funcs:
+def add_feat_args(parser):
+    parser.add_argument("--n-mfcc", type=int, default=N_MFCC)
+    parser.add_argument("--n-mels", type=int, default=N_MELS)
+    parser.add_argument("--mel-ref", choices=["absolute","max"], default=MEL_REF)
+    parser.add_argument("--legacy-features", action="store_true")
+
+
+def feat_args(args):
+    return {
+        "n_mfcc":args.n_mfcc,
+        "n_mels":args.n_mels,
+        "mel_ref":args.mel_ref,
+        "legacy":args.legacy_features
+    }
+
+
+
+def load_features(data_dir, output, apply_rms_filter=True, split="train", include_frames=False, **feature_kwargs):
     metadata = load_metadata(data_dir, split)
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
 
-    config = {
-        "feature_version": FEATURE_V,
-        "preprocess_version": PREPROCESSING_V,
-        "apply_rms_filter": apply_rms_filter
-    }
-    cache = output / f"{split}_{FEATURE_V}_{PREPROCESSING_V}_{apply_rms_filter}_{include_frames}.npz"
+    config = feature_config(**feature_kwargs) | {"apply_rms_filter":apply_rms_filter}
+    settings = feature_settings(config)
+    cache = output / f"{split}_{config['feature_version']}_{config['preprocess_version']}_{apply_rms_filter}_{include_frames}.npz"
 
     if not cache.exists():
         rows = []
@@ -268,7 +524,7 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
 
         for row in metadata_rows:
             y, sr = read_audio(row.path)
-            features = extract_features(y, sr, apply_rms_filter=apply_rms_filter)
+            features = extract_features(y, sr, apply_rms_filter=apply_rms_filter, **settings)
             rows.append(features['extended_summary'])
 
             wav_duration = y.size / sr
@@ -279,15 +535,16 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
 
             if include_frames:
                 mel_rows.append(features['log_mel'].astype(np.float32))
-                frames = np.full((97,20), np.nan, dtype=np.float32)
+                frames = np.full((features["rms"].size,settings["n_mfcc"]), np.nan, dtype=np.float32)
                 frames[features["rms_filter"]] = features["mfcc_frames"].T
                 mfcc_rows.append(frames)
 
-        arrs ={
+        arrs = {
             "names": metadata.name.to_numpy(dtype=str),
             "extended": np.stack(rows),
             "stats": np.stack(stats)
         }
+
         if include_frames:
             arrs.update(log_mel=np.stack(mel_rows), mfcc_frames=np.stack(mfcc_rows))
 
@@ -295,6 +552,7 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
         temporary = cache.with_suffix(".tmp.npz")
         np.savez(temporary, **arrs)
         temporary.replace(cache)
+
         # Save config:
         cache.with_suffix('.json').write_text(json.dumps(config, indent=2), encoding='utf8')
 
@@ -304,28 +562,36 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
 
         # Features df w WAV file names as row index:
         extended = pd.DataFrame(npz['extended'], index=pd.Index(npz['names'], name='name'))
+
         # Statistics df w WAV file names as row index:
         stats = pd.DataFrame(npz['stats'], index=extended.index, columns=['wav_duration', 'rms_amplitude', 'rejection_prop'])
 
-        # Feature matrices (80 MFCC+28 spectral):
+        # MFCC summary:
+        n_mfcc = settings["n_mfcc"]
+        if settings["legacy"]:
+            n_stats = 4
+        else:
+            n_stats = N_STATS * 3
+        mfcc_size = n_mfcc * n_stats
+
         feature_matrices = {
-                "mfcc_summary": extended.iloc[:, :80],
-                "extended_summary": extended
-            }
+            "mfcc_summary": extended.iloc[:, :mfcc_size],
+            "extended_summary": extended
+        }
+
         if include_frames:
-            log_mel = npz['log_mel']
-            mfcc_frames = npz['mfcc_frames']
-            feature_matrices["log_mel"] = log_mel
-            feature_matrices["mfcc_frames"] = mfcc_frames
+            feature_matrices["log_mel"] = npz['log_mel']
+            feature_matrices["mfcc_frames"] = npz['mfcc_frames']
 
     labels = None
     if split != "test":
-        labels = metadata.set_index('name').label.reindex(extended.index)  # Make WAV file names the index and align with features.
+        labels = metadata.set_index('name').label.reindex(extended.index) # Make WAV file names the index and align with features.
 
         # Add hashed labels:
         config['label_hash'] = hashlib.sha256(metadata[['name', 'label']].to_csv(index=False).encode()).hexdigest()
 
     return feature_matrices, labels, stats, config
+
 
 
 # -----------------------------------------------------------------------------------------------------------------
