@@ -3,3 +3,5 @@
 __pycache__/
 # Generated feature caches
 artifacts/**/cache/
+# Serialized machine learning models
+*.joblib
