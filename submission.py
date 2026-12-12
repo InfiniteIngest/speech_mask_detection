@@ -10,27 +10,26 @@ from ensemble_facil import weighted_probs
 
 
 def predict_bundle_probs(bundle, features, idx):
-    models = bundle['members']
+    models = bundle["members"]
     probabilities = []
 
-    for i, model in enumerate(models):
-        if type(features) is list: # for mixed preprocessing settings.
+    for i, member in enumerate(models):
+        if type(features) is list:
             feature_matrices = features[i]
         else:
             feature_matrices = features
-        X = feature_matrices[model["features"]]
-        model = model["model"]
+        X = feature_matrices[member["features"]]
+        model = member["model"]
+        calibration = member["calibration"]
 
-        _, prediction_scores = predict_model(model, X, idx) # Classification scores.
-        prediction_scores = prediction_scores.to_numpy().reshape(-1,1) # Convert scores to 2d np arr.
-
-        # Calibrate scores:
-        calibration = model["calibration"]
-        calibrated_prediction_scores = calibration.predict_proba(prediction_scores)[:,1]
+        _, prediction_scores = predict_model(model, X, idx)
+        prediction_scores = prediction_scores.to_numpy().reshape(-1, 1)
+        calibrated_prediction_scores = calibration.predict_proba(prediction_scores)[:, 1]
         probabilities.append(calibrated_prediction_scores)
 
-    scores = weighted_probs(probabilities,bundle.get("weights")) # Weighted mean(OG bundles have equal weights).
-    indexed_preds = pd.Series(scores,index=idx,name="score") # Index preds by WAV file names.
+    scores = weighted_probs(probabilities, bundle.get("weights"))
+    indexed_preds = pd.Series(scores, index=idx, name="score")
+
     return indexed_preds
 
 

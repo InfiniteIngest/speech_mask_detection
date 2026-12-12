@@ -92,7 +92,7 @@ def optim_weights(probabilities, labels, steps=STEPS):
         ensemble_probs = weighted_probs(probabilities,weight)
         predictions = ensemble_probs > 0.5
         accuracy = (predictions == y).mean()
-        weight_difference = weights - equal_weights
+        weight_difference = weight - equal_weights
         distance = np.sum(weight_difference ** 2) # squared euclidean.
 
         # Break ties:
@@ -101,7 +101,7 @@ def optim_weights(probabilities, labels, steps=STEPS):
         closer_weights = distance < best_distance
         if improved_accuracy or (tied_accuracy and closer_weights):
             best_accuracy = accuracy
-            best_weights = weights
+            best_weights = weight
             best_distance = distance
 
     best_weights = best_weights.tolist()

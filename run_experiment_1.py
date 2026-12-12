@@ -167,6 +167,7 @@ def validate_models(selected_models, train, y_train, valid, y_valid, valid_confi
         return candidates
 
     # Select best 2 models && weights from cross-fit probs:
+    start = perf_counter()
     out_of_fold_probs = [cross_fit_probs(selected_model["scores"],y_train) for selected_model in selected_models]
     pair, weights, out_of_fold_acc = best_two_models(selected_models, out_of_fold_probs, y_train)
     members = [candidates[i] for i in pair]
@@ -187,7 +188,8 @@ def validate_models(selected_models, train, y_train, valid, y_valid, valid_confi
             "out_of_fold_accuracy": out_of_fold_acc,
             "validation_runs": [member["folder"].name for member in members]
         },
-        "seed": SEED
+        "seed": SEED,
+        "time_seconds": perf_counter() - start
     }
 
     # Save experiment:
@@ -379,7 +381,7 @@ def run_experiment(data, output, models, evaluator, apply_rms_filter=True, inclu
 
     # Identical preprocessing settings:
     kwargs = {
-        "output": output / "cache",
+        "output": Path(cache) if cache is not None else output / "cache",
         "apply_rms_filter": apply_rms_filter,
         "include_frames": include_frames,
         **(feature_kwargs or {})

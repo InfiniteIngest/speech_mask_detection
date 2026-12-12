@@ -294,8 +294,8 @@ def wave_stats(y, rms, sr):
     mean_squared_amp = np.mean(squared_amps)
     rms_amp = np.sqrt(mean_squared_amp)
     global_rms_db = 20 * np.log10(np.maximum(rms_amp, eps))
-    rms_std = rms.std()
-    rms_median = rms.median()
+    rms_std = np.std(rms)
+    rms_median = np.median(rms)
     p_range_db = np.percentile(rms_db,90)-np.percentile(rms_db,10)
     crest_factor = peak_amp/max(rms_amp,eps)
     rejection_prop = 1 - rms_filter(rms).mean()
@@ -514,6 +514,11 @@ def load_features(data_dir, output, apply_rms_filter=True, split="train", includ
     config = feature_config(**feature_kwargs) | {"apply_rms_filter":apply_rms_filter}
     settings = feature_settings(config)
     cache = output / f"{split}_{config['feature_version']}_{config['preprocess_version']}_{apply_rms_filter}_{include_frames}.npz"
+
+    if not include_frames and not cache.exists():
+        full_cache = output / (f"{split}_{config['feature_version']}_"f"{config['preprocess_version']}_"f"{apply_rms_filter}_True.npz")
+        if full_cache.exists():
+            cache = full_cache
 
     if not cache.exists():
         rows = []
