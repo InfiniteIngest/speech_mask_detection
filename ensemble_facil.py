@@ -118,7 +118,7 @@ def model_family(name):
 
 
 # Select pair based on combo out of fold accuracy:
-def best_two_models_acc(runs, probabilities, labels):
+def best_two_models(runs, probabilities, labels):
     best = None
     n_models = len(runs)
     model_pairs = combinations(range(n_models), 2)
