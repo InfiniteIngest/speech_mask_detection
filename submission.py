@@ -1,40 +1,87 @@
 import argparse
 import joblib
-import numpy as np
 import pandas as pd
 from pathlib import Path
 from threadpoolctl import threadpool_limits
 from metadata_processing import load_template, export_submission
-from audio_processing import load_features
+from audio_processing import load_features, feature_settings
 from classifiers import predict_model
+from ensemble_facil import weighted_probs
 
 
-def predict_bundle(bundle, features, idx):
-    classifs = bundle['members'] # Get classifiers from bundle.
+def predict_bundle_probs(bundle, features, idx):
+    models = bundle['members']
     probabilities = []
 
-    for classifier in classifs:
-        X = features[classifier["features"]]
-        model = classifier["model"]
+    for i, model in enumerate(models):
+        if type(features) is list: # for mixed preprocessing settings.
+            feature_matrices = features[i]
+        else:
+            feature_matrices = features
+        X = feature_matrices[model["features"]]
+        model = model["model"]
 
-        # Classification scores:
-        _, prediction_scores = predict_model(model, X, idx)
+        _, prediction_scores = predict_model(model, X, idx) # Classification scores.
+        prediction_scores = prediction_scores.to_numpy().reshape(-1,1) # Convert scores to 2d np arr.
 
-        # Convert scores to 2d np arr:
-        prediction_scores = prediction_scores.to_numpy().reshape(-1,1)
         # Calibrate scores:
-        calibration = classifier["calibration"]
+        calibration = model["calibration"]
         calibrated_prediction_scores = calibration.predict_proba(prediction_scores)[:,1]
         probabilities.append(calibrated_prediction_scores)
 
-    # Mean:
-    mean_calibrated_prediction_score = np.mean(probabilities,axis=0)
-    # mean > 0.5 -> 1 and mean <= 0.5 -> 0.
-    predictions = (mean_calibrated_prediction_score > 0.5).astype(int)
+    scores = weighted_probs(probabilities,bundle.get("weights")) # Weighted mean(OG bundles have equal weights).
+    indexed_preds = pd.Series(scores,index=idx,name="score") # Index preds by WAV file names.
+    return indexed_preds
 
-    # Index predictions by WAV file names:
-    indexed_predictions = pd.Series(predictions, index=idx,name="label")
-    return indexed_predictions
+
+def predict_bundle(bundle, features, idx):
+    scores = predict_bundle_probs(bundle, features, idx)
+    # mean > 0.5 -> 1 and mean <= 0.5 -> 0.
+    predictions = (scores > 0.5).astype(int).rename("label")
+    return predictions
+
+
+# Load each distinct feature representation once:
+def load_bundle_features(bundle, data, cache, split="test"):
+    configs = []
+    members = bundle["members"]
+
+    # Recover feature extraction && preprocessing settings:
+    for member in members:
+        config = member.get("preprocessing", bundle)
+        settings = feature_settings(config)
+        settings = settings | {"apply_rms_filter": config["apply_rms_filter"]}
+        configs.append(settings)
+
+    # Store loaded feature matrices:
+    loaded = {}
+    features = []
+
+    for settings in configs:
+        key = tuple(sorted(settings.items())) # hashable id for preprocess settings.
+
+        if key not in loaded:
+            include_frames = False
+            # Det if a member with identical preprocess settings requires frame-level features:
+            for j, member in enumerate(members):
+                same_settings = configs[j] == settings
+                requires_frames = member["features"] in ("log_mel", "mfcc_frames")
+
+                if same_settings and requires_frames:
+                    include_frames = True
+                    break
+
+            # Load feature matrices:
+            matrices, _, _, _ = load_features(data,cache,split=split,include_frames=include_frames,**settings)
+            loaded[key] = matrices # Cache feature matrices.
+
+        # Recover feature matrices for curr member:
+        member_features = loaded[key]
+        features.append(member_features)
+
+    # Recover obs indices:
+    idx = features[0]["extended_summary"].index
+    return features, idx
 
 
 
@@ -51,19 +98,13 @@ if __name__ == "__main__":
 
         # Load bundle:
         bundle = joblib.load(args.model)
-
-        include_frames = any(member["features"] in ("log_mel", "mfcc_frames") for member in bundle["members"])
-
-        # Load features:
-        feature_matrices, _, _, _ = load_features(args.data,args.cache,split="test",apply_rms_filter=bundle["apply_rms_filter"],include_frames=include_frames)
-
+        # Load features (using the preprocessing settings of each member):
+        feature_matrices, idx = load_bundle_features(bundle, args.data, args.cache)
         # Predict bundle:
-        pred = predict_bundle(bundle, feature_matrices, feature_matrices["extended_summary"].index)
-
+        pred = predict_bundle(bundle, feature_matrices, idx)
         # Load template:
         template = load_template(args.data)
-
         # Export submission:
-        submission = export_submission(pred,template,args.submission)
+        submission = export_submission(pred, template, args.submission)
 
         print(f"{args.submission}: {len(submission)} predictions")
