@@ -1,0 +1,21 @@
+{
+  "models": [
+    "rbf_svm",
+    "catboost"
+  ],
+  "weights": [
+    0.5,
+    0.5
+  ],
+  "out_of_fold_accuracy": 0.818375,
+  "train_out_of_fold": {
+    "disagreement": 0.170375,
+    "both_correct": 0.71525,
+    "at_least_one_correct": 0.885625
+  },
+  "official_validation": {
+    "disagreement": 0.124,
+    "both_correct": 0.743,
+    "at_least_one_correct": 0.867
+  }
+}

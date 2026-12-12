@@ -1,0 +1,31 @@
+{
+  "feature_version": "Spectral-V2-MFCC32-Mel128-absolute",
+  "preprocess_version": "STFT-RMS40",
+  "n_mfcc": 32,
+  "n_mels": 128,
+  "mel_ref": "absolute",
+  "legacy": false,
+  "apply_rms_filter": true,
+  "label_hash": "684957c014a501285060813223284bfa8b0944d91e936749c69a3d473fb11ab7",
+  "model": "knn",
+  "features": "extended_summary",
+  "scale": true,
+  "params": {
+    "algorithm": "auto",
+    "leaf_size": 30,
+    "metric": "euclidean",
+    "metric_params": null,
+    "n_jobs": null,
+    "n_neighbors": 7,
+    "p": 2,
+    "weights": "uniform"
+  },
+  "split_strategy": "stratified_3_fold",
+  "seed": 2026,
+  "fold_scores": [
+    0.6625421822272216,
+    0.6655418072740907,
+    0.6519129782445612
+  ],
+  "time_seconds": 5.237249300000258
+}
