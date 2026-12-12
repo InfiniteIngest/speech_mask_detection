@@ -1,3 +1,5 @@
 python load_WAV_features.py data --output artifacts/cache --include-frames --n-mfcc 32 --n-mels 128 --mel-ref absolute
 
 python run_experiment_1.py data --output artifacts/experiment_1_absolute --cache artifacts/experiment_1_absolute/cache --models knn linear_svm rbf_svm catboost --n-mfcc 32 --n-mels 128 --mel-ref absolute --refit
+
+python run_experiment_2.py data --output artifacts/experiment_2_absolute --cache artifacts/experiment_2_absolute/cache --models cnn 2_gmm --n-mfcc 32 --n-mels 128 --mel-ref absolute --cnn-seed 2026 --cnn-pool-freqs 4 8 --refit

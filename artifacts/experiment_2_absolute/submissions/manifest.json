@@ -1,0 +1,67 @@
+[
+  {
+    "file": "submission_1.csv",
+    "model": "cnn",
+    "validation_run": "cnn_20261212-175122_844432",
+    "validation_metrics": {
+      "accuracy": 0.809,
+      "precision_0": 0.8275058275058275,
+      "precision_1": 0.7950963222416813,
+      "recall_0": 0.7521186440677966,
+      "recall_1": 0.8598484848484849,
+      "f1_score_0": 0.7880133185349611,
+      "f1_score_1": 0.8262056414922657,
+      "mean_f1_score": 0.8071094800136134,
+      "n_obs_0": 472.0,
+      "n_obs_1": 528.0,
+      "confusion_matrix": [
+        [
+          355,
+          117
+        ],
+        [
+          74,
+          454
+        ]
+      ]
+    },
+    "weights": [
+      1.0
+    ],
+    "refit_train_and_validation": true,
+    "training_samples": 9000
+  },
+  {
+    "file": "submission_2.csv",
+    "model": "ensemble",
+    "validation_run": "ensemble_20261212-175137_733024",
+    "validation_metrics": {
+      "accuracy": 0.807,
+      "precision_0": 0.8177676537585421,
+      "precision_1": 0.7985739750445633,
+      "recall_0": 0.760593220338983,
+      "recall_1": 0.8484848484848485,
+      "f1_score_0": 0.7881448957189902,
+      "f1_score_1": 0.82277318640955,
+      "mean_f1_score": 0.8054590410642701,
+      "n_obs_0": 472.0,
+      "n_obs_1": 528.0,
+      "confusion_matrix": [
+        [
+          359,
+          113
+        ],
+        [
+          80,
+          448
+        ]
+      ]
+    },
+    "weights": [
+      0.6,
+      0.4
+    ],
+    "refit_train_and_validation": true,
+    "training_samples": 9000
+  }
+]

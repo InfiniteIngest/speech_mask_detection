@@ -1,0 +1,21 @@
+{
+  "models": [
+    "cnn",
+    "2_gmm"
+  ],
+  "weights": [
+    0.6,
+    0.4
+  ],
+  "out_of_fold_accuracy": 0.8115,
+  "train_out_of_fold": {
+    "disagreement": 0.301,
+    "both_correct": 0.601875,
+    "at_least_one_correct": 0.902875
+  },
+  "official_validation": {
+    "disagreement": 0.315,
+    "both_correct": 0.59,
+    "at_least_one_correct": 0.905
+  }
+}
