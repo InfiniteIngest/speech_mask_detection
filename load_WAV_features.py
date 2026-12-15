@@ -20,7 +20,7 @@ if __name__ == "__main__":
 
     with threadpool_limits(limits=1):
         for split in ["train", "validation", "test"]:
-            feature_matrices, labels, stats, config = load_features(args.data, args.output, split=split, include_frames=args.include_frames, apply_rms_filter=not args.no_rms_filter, **feat_args(args))
+            feature_matrices, _, _, _ = load_features(args.data, args.output, split=split, include_frames=args.include_frames, apply_rms_filter=not args.no_rms_filter, **feat_args(args))
 
             print(split)
             for name, vals in feature_matrices.items():

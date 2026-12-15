@@ -18,18 +18,6 @@ def read_audio_mono(path):
     y, sr = librosa.load(path, sr=None, mono=True)
     return y, sr
 
-
-def mono_and_optionally_resample_audio(y, sr, target_sr=None):
-    # Convert to mono => audio channels will be averaged.
-    y = librosa.to_mono(y)
-
-    # Resample to whatever sr I want (but it's optional).
-    if target_sr and sr != target_sr:
-        y = librosa.resample(y, orig_sr=sr, target_sr=target_sr)
-        sr = target_sr
-    return y, sr
-
-
 # Audio audit (run audio_audit.py to see results for yourself):
 # Nr. of WAV files: 12000
 # sample_rate
@@ -390,36 +378,6 @@ def extract_features(y, sr=16000, apply_rms_filter=True, n_mfcc=N_MFCC, n_mels=N
     }
 
     return extracted_features
-
-
-def extract_features_from_file(path, apply_rms_filter=True, **feature_kwargs):
-    y, sr = read_audio(path)
-    y, sr = mono_and_optionally_resample_audio(y, sr)
-    extracted_features = extract_features(y, sr, apply_rms_filter=apply_rms_filter, **feature_kwargs)
-    return extracted_features
-
-
-def create_feature_matrix(metadata, ftype="extended_summary", apply_rms_filter=True, **feature_kwargs):
-    matrix = np.stack([extract_features_from_file(path, apply_rms_filter=apply_rms_filter, **feature_kwargs)[ftype] for path in metadata.path])
-    df = pd.DataFrame(matrix, index=metadata.name)
-    return df
-
-
-def conv_power_to_db(power, ref=1.0):
-    return librosa.power_to_db(power, ref=ref, top_db=None)
-
-
-# -----------------------------------------------------------------------------------------------------------------
-
-
-# Map each STFT frame index to its physical time (in seconds):
-def frame_times(power_spectrogram, sr, n_fft):
-    window_hop = round(sr * 0.01)
-    frame_indices = np.arange(power_spectrogram.shape[1]) # [0, 1, .... 96] (97 frames total from audio audit)
-    starting_sample_indices = frame_indices * window_hop # [0, 160, .... ]
-    center_sample_indices = starting_sample_indices + n_fft / 2 # [256, 416, ... ]
-    center_sample_indices_secs = center_sample_indices / sr # [0.016, 0.026, ... ]
-    return center_sample_indices_secs
 
 
 # -----------------------------------------------------------------------------------------------------------------
