@@ -173,7 +173,7 @@ def summarize(values, legacy=False):
     )
 
     if not legacy:
-        stats += (percentiles[4] - percentiles[2],)  # IQR=Q75-Q25.
+        stats += (percentiles[4] - percentiles[2],)  # IQR=P75-P25.
 
     return np.column_stack(stats).ravel()
 
