@@ -22,9 +22,7 @@ def audio_audit(data_dir, no_mono=True):
         window = round(sr * 0.025)
         window_hop = round(sr * 0.01)
 
-        # I chose FFT instead of DFT bc speech-mask detection seems easier to identify using freq rather than time.
         # FFT with input length == a power of 2 bc the big computation will be divided into smaller ones.
-
         # Fast Fourier Transform => Number of samples used as input for each FFT:
         n_fft = int(2 ** np.ceil(np.log2(window))) # Smallest power of 2 greater than or equal to the window length.
 
