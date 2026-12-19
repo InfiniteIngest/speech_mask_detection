@@ -13,17 +13,6 @@ from metadata_processing import require
 SEED = 2026
 
 
-# def split_obs(labels, groups=None, seed=SEED):
-#     if groups is None:
-#         splitter = StratifiedKFold(n_splits=3, shuffle=True, random_state=seed)
-#     else:
-#         splitter = StratifiedGroupKFold(n_splits=3, shuffle=True, random_state=seed)
-#         # Group split prevents recordings in the same group from being in both training and validation.
-#
-#     splits = list(splitter.split(labels, labels, groups))
-#     return splits
-
-
 def split_obs(labels, seed=SEED):
     splitter = StratifiedKFold(n_splits=3,shuffle=True,random_state=seed)
     splits = list(splitter.split(labels, labels))
