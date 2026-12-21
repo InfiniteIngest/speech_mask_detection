@@ -93,7 +93,7 @@ def plot_experiments(artifacts, output):
     labels = []
     for nr in [1,2]:
         for version in ["legacy","absolute"]:
-            folder = artifacts / f"experiment_{nr}_{version}"
+            folder = experiment_folder(artifacts,nr,version)
             title = f"Experiment {nr}   /   {version.capitalize()}"
             runs = pd.read_csv(folder / "experiments" / "experiments.csv")
             cv = pd.read_csv(folder / "cv_results.csv")
@@ -112,13 +112,20 @@ def plot_experiments(artifacts, output):
     plot_metrics(pd.concat(results),labels,output,"validation_metrics","Official validation   /   Classification metrics (%)")
 
 
+def experiment_folder(artifacts, nr, version):
+    folder = artifacts / f"experiment_{nr}"
+    if version == "legacy" and folder.is_dir():
+        return folder
+    return artifacts / f"experiment_{nr}_{version}"
+
+
 # -----------------------------------------------------------------------------------------------------------------
 
 
 # Full validation cache from experiment 2 (experiment 1 doesn't acc require frame-level features):
 def validation_features(data, artifacts, version):
     legacy = version == "legacy"
-    folder = artifacts / f"experiment_2_{version}"
+    folder = experiment_folder(artifacts,2,version)
     cache = folder / "cache"
     feature_v = "MFCC20-Mel64-V1_RMS40" if legacy else "Spectral-V2-MFCC32-Mel128-absolute_STFT-RMS40"
     filename = f"validation_{feature_v}_True_True.npz"
